@@ -8,8 +8,9 @@ on:
   # Déclenchement manuel depuis l'onglet Actions (bouton « Run workflow »).
   workflow_dispatch:
   push:
-    # `backend+fastAPI` ajouté pour valider la branche de travail avant toute PR.
-    branches: [main, develop, backend+fastAPI]
+    # '', '**' évite l'ambiguïté du '+' dans le nom `backend+fastAPI`.
+    # Chaque branche est ainsi vérifiée avant toute PR.
+    branches: ['**']
   pull_request:
     branches: [main, develop]
 
