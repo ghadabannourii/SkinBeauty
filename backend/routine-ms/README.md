@@ -5,10 +5,10 @@ Microservice NestJS du projet **SkinBeauty** — Application companion dermatolo
 ## Stack technique
 
 - **Runtime** : Node.js 20+
-- **Framework** : NestJS 10.x
+- **Framework** : NestJS 11.x
 - **Base de données** : MongoDB 7 (via Mongoose)
 - **Messagerie** : RabbitMQ (@golevelup/nestjs-rabbitmq)
-- **Découverte de services** : Eureka (eureka-js-client)
+- **Découverte de services** : Eureka (client natif `fetch`, sans `eureka-js-client` déprécié)
 - **Documentation** : Swagger (@nestjs/swagger)
 - **Validation** : class-validator / class-transformer
 

@@ -35,7 +35,9 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+// TanStack Router >= 1.168 type `ErrorComponentProps.error` comme `unknown` :
+// accepter `Error` ici casse le typecheck après la montée de dépendances.
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   useEffect(() => {
