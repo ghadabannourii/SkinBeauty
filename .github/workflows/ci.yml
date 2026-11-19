@@ -5,8 +5,11 @@ name: SkinBeauty CI
 # AUCUN `continue-on-error` (un échec doit faire échouer la PR).
 
 on:
+  # Déclenchement manuel depuis l'onglet Actions (bouton « Run workflow »).
+  workflow_dispatch:
   push:
-    branches: [main, develop]
+    # `backend+fastAPI` ajouté pour valider la branche de travail avant toute PR.
+    branches: [main, develop, backend+fastAPI]
   pull_request:
     branches: [main, develop]
 
