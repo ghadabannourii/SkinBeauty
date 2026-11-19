@@ -1,0 +1,19 @@
+# Python — artefacts générés
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environnements et secrets (le modèle versionné est .env.example)
+.venv/
+venv/
+.env
+.env.local
+
+# Données persistantes générées (ChromaDB embarqué / SQLite)
+chroma_data/
+*.sqlite3

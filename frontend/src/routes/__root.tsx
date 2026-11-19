@@ -79,10 +79,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "SkinBeauty" },
-      { name: "description", content: "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin." },
+      {
+        name: "description",
+        content:
+          "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin.",
+      },
       { name: "author", content: "SkinBeauty" },
       { property: "og:title", content: "SkinBeauty" },
-      { property: "og:description", content: "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin." },
+      {
+        property: "og:description",
+        content:
+          "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },

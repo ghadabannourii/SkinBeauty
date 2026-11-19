@@ -7,8 +7,10 @@ import {
   Body,
   Param,
   ParseIntPipe,
+  Query,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -20,6 +22,13 @@ import {
 import { RoutinesService } from './routines.service';
 import { GenerateRoutineDto } from './dto/generate-routine.dto';
 import { UpdateStepsDto } from './dto/update-steps.dto';
+import { HistoryQueryDto } from './dto/routine-history.dto';
+import {
+  ProgressQueryDto,
+  UpsertProgressDto,
+} from './dto/routine-progress.dto';
+import { CurrentUserParam } from '../auth/current-user.decorator';
+import { CurrentUser } from '../auth/current-user.interface';
 
 /**
  * Contrôleur REST exposant les endpoints de gestion des routines.
@@ -56,7 +65,10 @@ export class RoutinesController {
     description: 'Usage admin/démo — retourne toutes les routines en base.',
   })
   @ApiResponse({ status: 200, description: 'Liste des routines' })
-  async findAll() {
+  async findAll(@CurrentUserParam() currentUser: CurrentUser) {
+    if (!currentUser.admin) {
+      throw new ForbiddenException('Le listing global est réservé aux administrateurs');
+    }
     return this.routinesService.findAll();
   }
 
@@ -84,6 +96,67 @@ export class RoutinesController {
   @ApiResponse({ status: 404, description: 'Routine introuvable' })
   async findConflicts(@Param('userId', ParseIntPipe) userId: number) {
     return this.routinesService.findConflictsByUserId(userId);
+  }
+
+  // ─── GET /routines/user/:userId/history ─────────────────────
+  @Get('user/:userId/history')
+  @ApiOperation({
+    summary: 'Historique paginé des versions suppléées de la routine',
+    description:
+      'Instantanés immuables créés lors des régénérations, éditions et changements de phototype. ' +
+      'Le userId du chemin est vérifié contre le « sub » par le garde global (IDOR bloqué).',
+  })
+  @ApiParam({ name: 'userId', type: Number })
+  @ApiResponse({ status: 200, description: 'Page de l’historique' })
+  @ApiResponse({ status: 403, description: 'Accès à une autre identité' })
+  async findHistory(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Query() query: HistoryQueryDto,
+  ) {
+    return this.routinesService.findHistory(userId, query.page, query.limit);
+  }
+
+  // ─── GET /routines/user/:userId/progress ────────────────────
+  @Get('user/:userId/progress')
+  @ApiOperation({
+    summary: 'Suivi journalier (filtres optionnels date et period)',
+  })
+  @ApiParam({ name: 'userId', type: Number })
+  @ApiResponse({ status: 200, description: 'Entrées de suivi' })
+  @ApiResponse({ status: 400, description: 'Date invalide' })
+  @ApiResponse({ status: 403, description: 'Accès à une autre identité' })
+  async findProgress(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Query() query: ProgressQueryDto,
+  ) {
+    return this.routinesService.findProgress(userId, query.date, query.period);
+  }
+
+  // ─── POST /routines/user/:userId/progress ───────────────────
+  @Post('user/:userId/progress')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Enregistre ou met à jour le suivi d’un jour et d’une période',
+  })
+  @ApiParam({ name: 'userId', type: Number })
+  @ApiResponse({ status: 201, description: 'Suivi enregistré' })
+  @ApiResponse({ status: 400, description: 'Payload ou routineId invalide' })
+  @ApiResponse({ status: 403, description: 'Accès à une autre identité' })
+  async upsertProgress(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Body() dto: UpsertProgressDto,
+  ) {
+    return this.routinesService.upsertProgress(userId, dto);
+  }
+
+  // ─── GET /routines/user/:userId/progress/summary ────────────
+  @Get('user/:userId/progress/summary')
+  @ApiOperation({ summary: 'Synthèse du suivi (série, taux de complétion)' })
+  @ApiParam({ name: 'userId', type: Number })
+  @ApiResponse({ status: 200, description: 'Synthèse du suivi' })
+  @ApiResponse({ status: 403, description: 'Accès à une autre identité' })
+  async getProgressSummary(@Param('userId', ParseIntPipe) userId: number) {
+    return this.routinesService.getProgressSummary(userId);
   }
 
   // ─── PUT /routines/user/:userId/steps ───────────────────────
@@ -123,7 +196,15 @@ export class RoutinesController {
   @ApiParam({ name: 'id', type: String, description: 'ObjectId MongoDB' })
   @ApiResponse({ status: 200, description: 'Routine trouvée' })
   @ApiResponse({ status: 404, description: '_id introuvable' })
-  async findById(@Param('id') id: string) {
-    return this.routinesService.findById(id);
+  async findById(@Param('id') id: string, @CurrentUserParam() currentUser: CurrentUser) {
+    const routine = await this.routinesService.findById(id);
+    // L'ID Mongo n'est pas un userId : on vérifie la propriété APRÈS lecture.
+    // Un admin ne contourne pas cette règle (pas d'accès vertical aux données privées).
+    if (routine.userId !== currentUser.profileId) {
+      throw new ForbiddenException(
+        'Accès refusé : cette routine appartient à un autre utilisateur',
+      );
+    }
+    return routine;
   }
 }

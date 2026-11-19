@@ -1,6 +1,9 @@
 # SkinBeauty — Companion Dermatologique IA
 
 ✨🌿 BeautySkyn🌿✨  🤖 AI-powered skincare companion    👤 Skin profile management  📊 Skin analysis tracking  🧴 Personalized skincare routines  🔒 Secure &amp; scalable microservices architecture    🚀 Spring Boot • NestJS • React • RabbitMQ • Keycloak • Docker
+
+> 📘 **Guide complet du projet (architecture, use cases, gestions, comptes de test, limites) : [`GUIDE_PROJET.md`](GUIDE_PROJET.md)**
+> Frontend Docker : **http://localhost:8083** (le conteneur sert l'app via Node/Vite, plus via nginx).
 ---
 
 ## Architecture globale

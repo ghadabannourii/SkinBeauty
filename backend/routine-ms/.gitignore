@@ -1,0 +1,7 @@
+# Dépendances et artefacts de build — générés localement, jamais versionnés.
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+.env.local

@@ -12,7 +12,9 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix"
+    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
+    "test": "jest --runInBand --config jest.config.js",
+    "test:coverage": "jest --runInBand --config jest.config.js --coverage"
   },
   "dependencies": {
     "@golevelup/nestjs-rabbitmq": "^4.0.0",
@@ -37,8 +39,15 @@
     "@types/amqplib": "^0.10.4",
     "@types/eureka-js-client": "^4.5.2",
     "@types/express": "^4.17.21",
+    "@types/jest": "^29.5.14",
     "@types/node": "^20.11.5",
+    "@types/supertest": "^6.0.3",
+    "eslint": "^9.39.5",
+    "jest": "^29.7.0",
     "prettier": "^3.2.4",
-    "typescript": "^5.3.3"
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.3.3",
+    "typescript-eslint": "^8.73.0"
   }
 }

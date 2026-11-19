@@ -15,7 +15,15 @@ export function GlowRing({ score = 84, label = "GLOWING" }: { score?: number; la
             <stop offset="100%" stopColor="oklch(0.88 0.08 230)" />
           </linearGradient>
         </defs>
-        <circle cx="100" cy="100" r={radius} fill="none" stroke="currentColor" strokeWidth="6" className="text-primary/15" />
+        <circle
+          cx="100"
+          cy="100"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="6"
+          className="text-primary/15"
+        />
         <motion.circle
           cx="100"
           cy="100"

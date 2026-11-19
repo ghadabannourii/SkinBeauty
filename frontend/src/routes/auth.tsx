@@ -10,7 +10,10 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Connexion — SkinBeauty" },
-      { name: "description", content: "Connectez-vous à SkinBeauty pour accéder à votre companion dermatologique." },
+      {
+        name: "description",
+        content: "Connectez-vous à SkinBeauty pour accéder à votre companion dermatologique.",
+      },
     ],
   }),
   component: AuthPage,
@@ -48,11 +51,19 @@ function AuthPage() {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Erreur de connexion";
 
-      // Si Keycloak est indisponible (dev sans Docker), bypass pour la démo
-      if (message.includes("fetch") || message.includes("network")) {
-        toast.warning("Keycloak indisponible — mode démo activé");
-        setTimeout(() => navigate({ to: "/dashboard" }), 500);
+      // Mode démo uniquement si Keycloak est vraiment injoignable (réseau)
+      // On distingue les erreurs réseau des erreurs d'authentification (401, mauvais mdp)
+      const isNetworkError =
+        message.toLowerCase().includes("failed to fetch") ||
+        message.toLowerCase().includes("networkerror") ||
+        message.toLowerCase().includes("network request failed");
+
+      if (isNetworkError) {
+        // Plus de « mode démo » silencieux : sans token, les endpoints /me
+        // refusent l'accès et le frontend n'a aucune donnée réelle à afficher.
+        toast.error("Keycloak est indisponible — connexion impossible");
       } else {
+        // Erreur d'authentification réelle (mauvais mot de passe, user inconnu…)
         toast.error(message);
       }
     } finally {
@@ -77,7 +88,9 @@ function AuthPage() {
         <div className="text-center mb-8">
           <div className="flex items-center justify-center gap-2 mb-3">
             <ShieldCheck className="size-4 text-rose" />
-            <p className="text-[10px] font-mono tracking-[0.3em] text-rose uppercase">Sécurisé par Keycloak</p>
+            <p className="text-[10px] font-mono tracking-[0.3em] text-rose uppercase">
+              Sécurisé par Keycloak
+            </p>
           </div>
           <h1 className="text-4xl font-serif italic">
             {mode === "login" ? "Bienvenue" : "Rejoignez SkinBeauty"}
@@ -130,7 +143,7 @@ function AuthPage() {
           <Field
             label="Email"
             type="email"
-            placeholder="ghadae@skinbeauty.tn"
+            placeholder="ghada@skinbeauty.tn"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -173,7 +186,9 @@ function AuthPage() {
           className="mt-6 p-4 rounded-2xl bg-foreground/5 border border-border/50"
         >
           <p className="text-[10px] font-mono text-muted-foreground text-center leading-relaxed">
-            Authentification via <span className="text-rose font-semibold">Keycloak</span> · Realm SkinBeautyRealm<br/>
+            Authentification via <span className="text-rose font-semibold">Keycloak</span> · Realm
+            SkinBeautyRealm
+            <br />
             Rôles : <code className="bg-foreground/10 px-1 rounded">user</code> (lecture) ·{" "}
             <code className="bg-foreground/10 px-1 rounded">admin</code> (écriture)
           </p>
@@ -183,10 +198,15 @@ function AuthPage() {
   );
 }
 
-function Field({ label, ...rest }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+function Field({
+  label,
+  ...rest
+}: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block">
-      <span className="text-[10px] font-mono tracking-[0.2em] uppercase text-muted-foreground">{label}</span>
+      <span className="text-[10px] font-mono tracking-[0.2em] uppercase text-muted-foreground">
+        {label}
+      </span>
       <input
         {...rest}
         className="mt-1.5 w-full px-4 py-3 rounded-2xl bg-white/70 dark:bg-white/5 border border-border focus:outline-none focus:border-rose focus:shadow-[0_0_0_4px_oklch(0.83_0.14_5/0.15)] transition-all"

@@ -14,6 +14,12 @@ export const getRabbitMQConfig = (): RabbitMQConfig => ({
       name: 'skinbeauty.exchange',
       type: 'direct',
     },
+    // Exchange des lettres mortes : déclaré des deux côtés pour garantir
+    // son existence même si profil-ms n'a pas encore démarré.
+    {
+      name: 'skinbeauty.dlx',
+      type: 'direct',
+    },
   ],
   uri: process.env.RABBITMQ_URI ?? 'amqp://guest:guest@localhost:5672',
   connectionInitOptions: {

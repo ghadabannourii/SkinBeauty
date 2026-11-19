@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
 import { IngredientConflict } from '../routines/schemas/routine.schema';
+import { createEnvelope } from './event-envelope';
 
 /**
  * Service producteur RabbitMQ — publie dans conflit_detecte_queue.
@@ -40,6 +41,9 @@ export class ConflictProducerService {
         : 'low';
 
     const payload = {
+      // Enveloppe : idempotence, corrélation et versionnage du contrat.
+      ...createEnvelope('ingredient_conflict_detected', routineId),
+      // Champs métier (contrat historique conservé tel quel).
       userId,
       routineId,
       conflicts,

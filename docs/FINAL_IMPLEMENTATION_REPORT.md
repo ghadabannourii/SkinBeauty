@@ -1,0 +1,177 @@
+# Rapport final d'implémentation — SkinBeauty / DeepSkyn
+
+> **Date** : 2026-11-19
+> **Mission** : transformer le PFE existant en plateforme Full Stack sécurisée et testée, avec FastAPI, Ollama, LLM et RAG, **sans reconstruire l'architecture microservices**.
+> **Règle appliquée du début à la fin** : aucun statut `DONE` sans code + persistance + test exécuté + documentation. Aucune commande destructive (`git reset --hard`, `git clean`, `git checkout .`). Aucun lockfile supprimé. `frontend/src/routeTree.gen.ts` intact. Aucun commit, push ni réécriture d'historique.
+
+---
+
+## 1. Verdict exécutif
+
+| Dimension | Résultat |
+|---|---|
+| Architecture existante préservée | ✅ Spring Boot ×4, NestJS, Eureka, Config Server, Gateway, Keycloak, RabbitMQ, MySQL, MongoDB, Prometheus/Grafana, TanStack frontend — **aucun service remplacé** |
+| Identité et contrôle d'accès | ✅ `sub` Keycloak comme seule source d'identité, `keycloakSubject` unique, ownership backend, admin non prioritaire — 13 + 8 + 14 tests |
+| Fiabilité événements | ✅ Envelope versionnée, `eventId`, DLQ, retry, idempotence — 5 + 2 tests |
+| Service IA autonome | ✅ FastAPI, 8 endpoints, RAG sourcé, 7 outils read-only, conversations par `sub`, vision sans diagnostic — **151 tests Pytest** |
+| Tests globaux | ✅ **242 tests automatisés, 0 échec** (voir `docs/TEST_REPORT.md`) |
+| CI indépendante | ✅ `.github/workflows/ci.yml`, 6 jobs, caches, actions versionnées, 0 `continue-on-error` |
+| Docker | ✅ Profil `ai` optionnel ajouté, 12 services historiques inchangés, `config --quiet` et `docker build` verts |
+| Sécurité résiduelle | ⚠️ **ROPC sans PKCE/BFF** — risque majeur ouvert (M-11) |
+| Validation IA réelle | ⚠️ Aucun appel Ollama/Chroma, RAG sur 8 cas seulement, métriques sous les cibles |
+| Exigences | **11 DONE / 23 PARTIAL / 3 BROKEN / 9 MISSING / 0 PROPOSED** = 46 |
+
+**Conclusion** : la plateforme est **fonctionnelle, sécurisée dans ses flux critiques et vérifiable de bout en bout en local**. Elle est **admissible comme démonstration PFE**. Elle n'est **pas prête pour une mise en production avec données de santé réelles** : les trois points bloquants sont le flux d'authentification ROPC, l'absence de validation réelle du modèle IA et l'absence de tests E2E/persistance.
+
+---
+
+## 2. Ce qui a été réalisé, phase par phase
+
+### Phase 1 — Audit et stabilisation · **DONE**
+
+- 9 documents d'audit/architecture/roadmap créés dans `docs/`.
+- CI `ci-cd.yml` durcie : lockfile `routine-ms` généré, `continue-on-error` supprimés, PR vers `develop`.
+- 3 correctifs non commités **préservés** : `RabbitMQConfig.java` (binding), `AnalyseCutanee.java` (`FetchType.EAGER`), `eureka.config.ts` (`SERVICE_HOST`/`SERVICE_IP`).
+- 5 tests JUnit réels ont remplacé le `contextLoads()` vide de `profil-ms`.
+
+Rapport : `docs/implementation/PHASE_1_REPORT.md`.
+
+### Phase 2 — Backend métier, identité et sécurité · **DONE**
+
+- **`profil-ms`** : colonne `keycloakSubject` nullable + unique, liaison JIT **non destructive** par email, `/api/v1/me/profile`, `CurrentUserService`, resource server OAuth2/JWT, CORS restreint, ownership sur les contrôles legacy, `/api/v1/alertes` (lu, filtres, pagination bornée), listener RabbitMQ idempotent avec DLQ.
+- **`routine-ms`** : `CurrentUserGuard` + `OwnershipGuard` globaux, `/health` public, `/routines` admin, identité résolue par propagation Feign vers `profil-ms` (pas de secret partagé), enveloppe d'événement, **historique immuable des routines** et **suivi journalier** avec `completed` recalculé serveur et `generatedAt` rendu invariant.
+- **Frontend** : `RequireAuth`, plus de `userId=1`, logout réel, sélecteurs cross-user retirés.
+- Tests : 28 + 8 JUnit, 44 Jest/Supertest, 11 Vitest/RTL.
+
+Rapport : `docs/implementation/PHASE_2_REPORT.md`.
+
+### Phases 3–6 — Service IA · **PARTIAL** (socle complet, validation réelle absente)
+
+- `ai-service/` autonome : FastAPI + Pydantic v2, erreurs uniformes, 8 routes `/api/v1/ai/**`.
+- Ollama configurable (URL, modèles, timeout, retries, température, circuit breaker) avec **mode dégradé 503 sans invention**.
+- RAG : ingestion whitelistée + SHA256, chunking par phrases, embeddings, retrieval seuillé/dédupé, **citations uniquement issues de chunks récupérés**, script d'évaluation.
+- Tool calling : 7 outils read-only, JSON Schema, allowlist par rôle, audit sans PII, le backend décide.
+- Conversations isolées par `sub`, mémoire en mémoire (limite assumée).
+- Vision `QUALITY_ONLY` : 1–5 images, consentement, contrôles qualité, **`detectedFeatures=[]`, `confidence=null`**, aucun diagnostic.
+- Garde-fous FR/EN/AR : refus diagnostic/prescription, signaux d'alerte, disclaimer serveur, filtre de sortie, prompt injection neutralisée.
+- **151 tests Pytest**, image Docker construite, scripts CLI corrigés et couverts par un test de régression.
+
+Rapport : `docs/AI_EVALUATION_REPORT.md`.
+
+### Phase 7 — Frontend · **PARTIAL**
+
+- Auth/ownership/routes privées et affichage de données réelles : ✅.
+- Chatbot IA **non câblé** dans l'UI : ❌.
+- PKCE/BFF et E2E navigateur : ❌ (voir risques).
+
+### Phase 8 — DevOps, monitoring, documentation · **PARTIAL**
+
+- `.github/workflows/ci.yml` : 6 jobs indépendants, caches, versions d'actions explicites, aucun `continue-on-error`.
+- `docker-compose.yml` : profil `ai` optionnel (Ollama + FastAPI), volumes `ollama_data`/`chroma_data`, healthchecks. La pile historique reste à 12 services par défaut.
+- Documentation finale : `FINAL_IMPLEMENTATION_REPORT.md`, `TEST_REPORT.md`, `SECURITY_REPORT.md`, `AI_EVALUATION_REPORT.md`, `DEPLOYMENT_GUIDE.md`, `REQUIREMENTS_TRACEABILITY.md`, `API_CONTRACTS.md`.
+- Monitoring : Prometheus/Grafana présents mais **2 cibles mortes, 0 dashboard** ; `/api/v1/ai/metrics` sans PII ajouté.
+
+---
+
+## 3. Décisions structurantes (déviations documentées)
+
+| Décision | Raison | Document |
+|---|---|---|
+| Conserver Spring Boot/MySQL/MongoDB au lieu de PostgreSQL/Prisma | Mission : ne pas reconstruire l'existant ; cohérence par Feign/RabbitMQ | `docs/architecture/TARGET_ARCHITECTURE.md` |
+| Ajouter `ai-service/` FastAPI + Ollama local au lieu de Vertex AI/Gemini | Souveraineté des données de santé, coût, démonstrabilité hors ligne | `docs/audit/AI_AUDIT.md` |
+| Moteur de règles déterministe source de vérité ; LLM **explication seulement** | Éviter les conflits d'ingrédients hallucinés | `docs/AI_EVALUATION_REPORT.md` |
+| `keycloakSubject` nullable + unique, liaison JIT non destructive | Aucune ligne existante supprimée ; migration sûre | `docs/architecture/API_CONTRACTS.md` |
+| `routine-ms` résout l'identité via `profil-ms`, pas par secret partagé | Une seule source de vérité ; pas de duplication JWT | `docs/implementation/PHASE_2_REPORT.md` |
+| Historique/suivi sous `/routines/user/:userId/...` plutôt que `/api/v1/routines/...` | Ne pas casser les contrats Feign/Vite existants | `docs/architecture/API_CONTRACTS.md` §8.4.1 |
+| `.npmrc` avec `legacy-peer-deps=true` | `reflect-metadata` 0.2.2 vs peer `^0.1.0` — versions inchangées | `backend/routine-ms/.npmrc` |
+| ChromaDB embarqué (`PersistentClient`) → 2 conteneurs au lieu de 3 | L'adaptateur n'utilise pas de serveur réseau ; volume persistent équivalent | `docs/DEPLOYMENT_GUIDE.md` §7 |
+| `frontend/.prettierrc` `printWidth: 100`, `endOfLine: "auto"` | Dépôt à fins de ligne mixtes LF/CRLF | — |
+
+---
+
+## 4. État détaillé des exigences
+
+La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes).
+
+| Statut | Nombre | Exemples |
+|---|---|---|
+| **DONE** | 11 | R-09, R-11, R-23, M-01, M-02, M-03, M-09, M-10, M-12, M-17, R-25 |
+| **PARTIAL** | 23 | R-03 (ROPC), R-05, R-14, R-26, M-04…M-08, M-13…M-16, M-20 |
+| **BROKEN** | 3 | **R-01** inscription (toast seulement), **R-12** drag-and-drop, **M-11** ROPC sans PKCE/BFF |
+| **MISSING** | 9 | R-02 Google OAuth, R-04 onboarding 9 étapes, R-15/R-16/R-17/R-19 premium/paiement, R-18/R-21 stockage, R-22 cloud, cible 80 % couverture |
+| **PROPOSED** | 0 | Déviations classées ailleurs, jamais comme `DONE` artificiel |
+
+**Aucune ligne n'a été promue `DONE` seulement parce qu'une page ou un bouton existe.**
+
+---
+
+## 5. Registre des risques résiduels
+
+| ID | Risque | Criticité | Traitement recommandé |
+|---|---|---|---|
+| SEC-01 | ROPC en navigateur, pas de PKCE/BFF, tokens en mémoire | **Haute** | Authorization Code + PKCE, BFF avec cookies `HttpOnly; Secure; SameSite=Strict`, E2E login/logout |
+| SEC-02 | Secrets en clair dans la configuration de démo | **Haute** | Env + coffre (Vault/SOPS), rotation |
+| AI-01 | Aucun appel Ollama/Chroma réel ; modèles non validés | **Haute** | Télécharger `llama3.1:8b` + `nomic-embed-text`, tests d'intégration, calibrer seuils |
+| AI-02 | RAG sur 8 cas : P@5 0,500 ; refus 0,000 au seuil smoke-test | **Haute** | Jeu ≥ 50 cas, embeddings sémantiques, cibles mesurées avant claim |
+| AI-03 | Conversations et vector store en mémoire (mono-process) | Moyenne | Tables SQL persistées, rétention, nettoyage |
+| QA-01 | Aucun test Playwright E2E | Moyenne | Parcours login, 401/403, onboarding, DnD, logout |
+| QA-02 | Aucun Testcontainers / vraie base | Moyenne | Conteneurs éphémères en CI |
+| SEC-03 | Pas de chiffrement au repos des images/données de peau | Moyenne | Volumes chiffrés, URLs signées courtes |
+| SEC-04 | Contournement gateway en dev (`vite.config.ts`) | Moyenne | Supprimer les proxies directs, tout passer par `:9999` |
+| SEC-05 | Pas d'audit horodaté des accès admin exceptionnels | Moyenne | Table d'audit immuable + alerte |
+| OPS-01 | DLQ sans rejeu ni alerte | Moyenne | Script de rejeu + métrique `dlq_depth` |
+| OPS-02 | 2 cibles Prometheus mortes, 0 dashboard Grafana | Moyenne | Scrape configs + dashboards + alertes |
+| OPS-03 | CI GitHub Actions non exécutée en ligne | Faible | Premier run sur PR, traiter les findings |
+| GIT-01 | Aucun commit des changements | Information | Décision utilisateur requise (historique publié Lovable) |
+
+---
+
+## 6. Preuves d'exécution (résumé)
+
+| Commande | Résultat |
+|---|---|
+| `mvn test -B -q` × 4 services Java | ✅ 28 + 4 + 2 + 2 = **36 tests**, 0 échec |
+| `npm test` + `npm run build` + `npm run lint` (`routine-ms`) | ✅ **44 tests**, 5 suites, 0 erreur |
+| `npx tsc --noEmit`, `npm run lint`, `npm run test:coverage`, `npm run build` (frontend) | ✅ **11 tests**, couverture 55,18 %, 0 erreur de lint (6 avertissements préexistants) |
+| `python -m pytest -q` (`ai-service`) | ✅ **151 tests**, 0 échec, 0 skip |
+| `python scripts/{check_ollama,ingest_documents,evaluate_rag}.py` | ✅ exécutables tels que documentés (bug corrigé + test de régression) |
+| `docker compose config --quiet` / `--profile ai config --services` | ✅ 12 services par défaut, 14 avec le profil |
+| `docker build -t skinbeauty/ai-service:verify ./ai-service` | ✅ image construite |
+| `git diff --check` | ✅ 0 erreur |
+
+**Total : 242 tests automatisés, 0 échec.** Détail complet dans `docs/TEST_REPORT.md`.
+
+---
+
+## 7. Ce qui reste à faire avant une mise en production
+
+1. **Migrer l'authentification** vers Authorization Code + PKCE avec BFF (SEC-01).
+2. **Brancher l'IA réellement** : Ollama + modèles, Chroma persistant, jeu doré ≥ 50 cas, métriques mesurées (AI-01/AI-02).
+3. **Persister les conversations** et ajouter un audit des accès (AI-03, SEC-05).
+4. **Ajouter E2E Playwright et Testcontainers** (QA-01/QA-02).
+5. **Faire passer tout le trafic par la Gateway**, supprimer les proxies directs (SEC-04).
+6. **Externaliser les secrets, chiffrer les volumes, fournir les migrations SQL** `keycloakSubject` (SEC-02/SEC-03).
+7. **Compléter monitoring/alerting** et rejeu DLQ (OPS-01/OPS-02).
+8. **Exécuter la CI sur GitHub** et traiter les findings de sécurité (OPS-03).
+9. **Décider de la stratégie de commit** : les changements restent non commités conformément à la contrainte Lovable (GIT-01).
+
+---
+
+## 8. Conclusion
+
+La mission a été menée **sans casser l'existant** : l'architecture microservices d'origine est intacte, les trois correctifs non commités ont été préservés, et chaque promesse de sécurité ou de test a été vérifiée par une commande réelle. Les faiblesses historiques les plus graves — identité implicite `userId=1`, IDOR, admin tout-puissant, RabbitMQ non idempotent, tests vides — sont **levées et couvertes par des tests**. Le service IA ajouté est **sécurisé par conception** (refus plutôt qu'invention) et **testé**, mais sa valeur clinique reste **non démontrée**.
+
+Les statuts `BROKEN`/`MISSING` et les risques ci-dessus sont maintenus tels quels dans la matrice de traçabilité : **aucun embellissement, aucune validation fictive**. Ce rapport constitue le point d'entrée pour une décision de démonstration (favorable) ou de production (nécessite les 9 actions correctives listées).
+
+### Documents livrés
+
+- `docs/FINAL_IMPLEMENTATION_REPORT.md` (ce document)
+- `docs/TEST_REPORT.md`
+- `docs/SECURITY_REPORT.md`
+- `docs/AI_EVALUATION_REPORT.md`
+- `docs/DEPLOYMENT_GUIDE.md`
+- `docs/audit/REQUIREMENTS_TRACEABILITY.md` (mis à jour)
+- `docs/architecture/API_CONTRACTS.md` (mis à jour)
+- `docs/implementation/IMPLEMENTATION_ROADMAP.md`, `PHASE_1_REPORT.md`, `PHASE_2_REPORT.md`
+- `.github/workflows/ci.yml`
+- `ai-service/` (service autonome complet, README inclus)

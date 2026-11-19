@@ -13,15 +13,19 @@ export function initEureka(): void {
   const servicePort = parseInt(process.env.PORT ?? '3001', 10);
   const serviceName = process.env.SERVICE_NAME ?? 'ROUTINE-MS';
 
-  // Identifiant unique de l'instance (hostname + port)
+  // En Docker, le hostname doit être le nom du service Docker Compose
+  // En local, on utilise localhost
+  const serviceHostName = process.env.SERVICE_HOST ?? 'routine-ms';
+  const serviceIpAddr = process.env.SERVICE_IP ?? serviceHostName;
+
   const instanceId = `${serviceName.toLowerCase()}:${servicePort}`;
 
   const client = new Eureka({
     instance: {
-      app: serviceName,           // Nom enregistré dans Eureka (ROUTINE-MS)
+      app: serviceName,
       instanceId,
-      hostName: 'localhost',
-      ipAddr: '127.0.0.1',
+      hostName: serviceHostName,   // 'routine-ms' dans Docker, 'localhost' en local
+      ipAddr: serviceIpAddr,
       port: {
         $: servicePort,
         '@enabled': true,
@@ -31,19 +35,19 @@ export function initEureka(): void {
         '@class': 'com.netflix.appinfo.InstanceInfo$DefaultDataCenterInfo',
         name: 'MyOwn',
       },
-      statusPageUrl: `http://localhost:${servicePort}/api-docs`,
-      healthCheckUrl: `http://localhost:${servicePort}/health`,
+      statusPageUrl: `http://${serviceHostName}:${servicePort}/api-docs`,
+      healthCheckUrl: `http://${serviceHostName}:${servicePort}/health`,
+      homePageUrl: `http://${serviceHostName}:${servicePort}/`,
     },
     eureka: {
       host: eurekaHost,
       port: eurekaPort,
       servicePath: '/eureka/apps/',
-      maxRetries: 3,
+      maxRetries: 5,
       requestRetryDelay: 2000,
     },
   });
 
-  // Démarrage de l'enregistrement Eureka
   client.start((error: Error) => {
     if (error) {
       console.error(
@@ -52,7 +56,7 @@ export function initEureka(): void {
       );
     } else {
       console.log(
-        `✅ Service ${serviceName} enregistré dans Eureka sur ${eurekaHost}:${eurekaPort}`,
+        `✅ Service ${serviceName} enregistré dans Eureka — hostname: ${serviceHostName}:${servicePort}`,
       );
     }
   });
