@@ -121,7 +121,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 | SEC-05 | Pas d'audit horodaté des accès admin exceptionnels | Moyenne | Table d'audit immuable + alerte |
 | OPS-01 | DLQ sans rejeu ni alerte | Moyenne | Script de rejeu + métrique `dlq_depth` |
 | OPS-02 | 2 cibles Prometheus mortes, 0 dashboard Grafana | Moyenne | Scrape configs + dashboards + alertes |
-| OPS-03 | CI GitHub Actions non exécutée en ligne | Faible | Premier run sur PR, traiter les findings |
+| OPS-03 | CI exécutée sur `backend+fastAPI` (run `44626474275`) : 8/9 jobs verts, **job `Security` rouge** (29 vulnérabilités npm, 8 critiques) | **Haute** | Remédier les dépendances frontend et routine-ms (`npm audit fix` puis migrations majeures ciblées) ; ne pas désactiver le job |
 | GIT-01 | Aucun commit des changements | Information | Décision utilisateur requise (historique publié Lovable) |
 
 ---
@@ -152,7 +152,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 5. **Faire passer tout le trafic par la Gateway**, supprimer les proxies directs (SEC-04).
 6. **Externaliser les secrets, chiffrer les volumes, fournir les migrations SQL** `keycloakSubject` (SEC-02/SEC-03).
 7. **Compléter monitoring/alerting** et rejeu DLQ (OPS-01/OPS-02).
-8. **Exécuter la CI sur GitHub** et traiter les findings de sécurité (OPS-03).
+8. **Traiter les findings du job `Security`** remontés par le run GitHub Actions `44626474275` (OPS-03) — tous les autres jobs sont déjà verts.
 9. **Décider de la stratégie de commit** : les changements restent non commités conformément à la contrainte Lovable (GIT-01).
 
 ---

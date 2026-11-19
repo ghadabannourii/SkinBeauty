@@ -98,6 +98,21 @@ Aucun service externe requis. Détail et métriques : `docs/AI_EVALUATION_REPORT
 | `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"` | ✅ 6 jobs : frontend, java, nestjs, ai, docker, security |
 | `git diff --check` | ✅ 0 erreur de whitespace |
 
+### 2.6 Exécution GitHub Actions réelle (2026-11-19)
+
+Run [`44626474275`](https://github.com/ghadabannourii/mini_projet/actions/runs/44626474275) sur `backend+fastAPI` (commit `3592af1`), workflow **SkinBeauty CI**, déclenché par `push` :
+
+| Job | Résultat |
+|---|---|
+| AI service (Pytest) | ✅ success — 151 tests |
+| Java ×4 (profil-ms, gateway, eureka-server, config-server) | ✅ success — 36 tests |
+| NestJS routine-ms (build, lint, Jest, coverage) | ✅ success — 44 tests |
+| Frontend (typecheck, lint, Vitest, build SSR) | ✅ success — 11 tests |
+| Docker (compose config + 3 builds) | ✅ success |
+| **Security (dependency audit)** | ❌ **failure** — 29 vulnérabilités frontend (8 critiques, 8 hautes) |
+
+**Conclusion du run : `failure`**, uniquement à cause du job `Security`. **Aucun test n'a échoué** et aucun job n'a été masqué par `continue-on-error`. Deux corrections ont été nécessaires avant ce run : activation du déclenchement sur la branche (filtre `'**'`) et passage du job frontend à Node 24 (la combinaison Node 20/npm 10 refusait le lockfile : `Missing: lru-cache@11.5.3`). Le job `Security` n'a volontairement pas été assoupli : les vulnérabilités signalées sont réelles et nécessitent une remédiation de dépendances, pas un contournement.
+
 ---
 
 ## 3. Tests NON exécutés (lacunes assumées)
@@ -107,7 +122,7 @@ Aucun service externe requis. Détail et métriques : `docs/AI_EVALUATION_REPORT
 | Playwright E2E (login, logout, 401/403, onboarding, DnD) | **0 test** | Les parcours navigateur réels avec Keycloak ne sont pas validés |
 | Testcontainers (MySQL/MongoDB/RabbitMQ réels) | **0 test** | Les repositories sont testés avec mocks, pas contre de vraies bases |
 | Intégration Ollama / ChromaDB serveur | **0 appel réel** | Timeout, qualité des réponses et persistance non mesurés |
-| GitHub Actions `.github/workflows/ci.yml` en ligne | **non exécuté** | YAML et commandes locales validés, mais pas de run distant |
+| GitHub Actions — job `Security` | **échoue** | 29 vulnérabilités npm réelles ; affecte la qualité de la chaîne, pas les tests (tous verts) |
 | Jeu doré RAG ≥ 50 cas | **8 cas seulement** | Cibles P@5 ≥ 0,80 / refus ≥ 0,90 non validées |
 | Scan de secrets / DAST / charge | **0** | Surface d'attaque dynamique non évaluée |
 

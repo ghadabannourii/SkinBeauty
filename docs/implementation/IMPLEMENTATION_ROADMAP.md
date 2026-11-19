@@ -42,7 +42,7 @@ Chaque phase se termine par un rapport contenant **obligatoirement** les 7 rubri
 | 5 | Assistant AI + tool calling + mémoire | 3, 4 | **PARTIAL** — 7 outils read-only, 151 tests ; mémoire en mémoire, pas de confirmation UI | `docs/AI_EVALUATION_REPORT.md` |
 | 6 | Computer Vision | 3 | **PARTIAL** — `QUALITY_ONLY` sans diagnostic ; aucun modèle audité | `docs/AI_EVALUATION_REPORT.md` |
 | 7 | Frontend complet | 1, 2, 3, 5, 6 | **PARTIAL** — auth/ownership/UI de données réelles OK ; chatbot non câblé, ROPC/PAS de PKCE, 0 E2E | `docs/FINAL_IMPLEMENTATION_REPORT.md` |
-| 8 | DevOps, monitoring, documentation finale | Toutes | **PARTIAL** — `ci.yml` 6 jobs + profil Compose IA + docs finales ; monitoring incomplet, CI en ligne non exécutée | `docs/FINAL_IMPLEMENTATION_REPORT.md`, `docs/DEPLOYMENT_GUIDE.md` |
+| 8 | DevOps, monitoring, documentation finale | Toutes | **PARTIAL** — `ci.yml` 6 jobs exécutés sur GitHub (run `44626474275` : 8/9 verts, job `Security` rouge sur vulnérabilités réelles) + profil Compose IA + docs finales ; monitoring incomplet | `docs/FINAL_IMPLEMENTATION_REPORT.md`, `docs/TEST_REPORT.md` |
 
 ---
 
