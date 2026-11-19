@@ -163,7 +163,7 @@ Cohérence inter-stores par événements + idempotence, pas par transaction dist
 
 | Étape | Action | Risque | Mitigation |
 |---|---|---|---|
-| 1 | Commiter l'état actuel + correctifs non commités | Perte de correctifs | Aucune commande destructive ; review du diff |
+| 1 | Fusionner `backend+fastAPI` dans `main` | Perte de correctifs | Déjà commités/poussés sur la branche ; pas de commande destructive, fusion sur décision utilisateur |
 | 2 | Ajouter `keycloakSubject` + migration des 4 profils seed | Doublons / données écrasées | Migration idempotente, backfill par email **une seule fois**, contrainte unique après backfill |
 | 3 | Basculer le front sur la Gateway | 401 issuer | Token obtenu via le même issuer ; tests E2E |
 | 4 | Introduire Ollama/Chroma | Démarrage long, disque | Profils Compose, healthchecks, pas de téléchargement auto |

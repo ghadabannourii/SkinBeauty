@@ -106,6 +106,8 @@
 
 Environnement : Windows 11, Node 24.13.1, npm 11.8.0, Maven 3.9.11, JDK Temurin 21.0.13. Aucun service externe (MySQL/Mongo/RabbitMQ/Ollama) requis pour ces suites.
 
+> **Mise à jour 2026-11-20** : ces chiffres sont ceux de la phase 2. Après la remédiation de dépendances (commit `5578e6d`), `routine-ms` passe à **6 suites / 49 tests** (client Eureka natif) et la couverture frontend est **43,42 % de statements sous Vitest 5** (changement de calcul de l'outil, 11 tests toujours verts). Voir `docs/TEST_REPORT.md` pour les valeurs finales.
+
 ---
 
 ## 4. Résultats

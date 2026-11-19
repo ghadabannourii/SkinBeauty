@@ -14,7 +14,7 @@
 | Identité et contrôle d'accès | ✅ `sub` Keycloak comme seule source d'identité, `keycloakSubject` unique, ownership backend, admin non prioritaire — 13 + 8 + 14 tests |
 | Fiabilité événements | ✅ Envelope versionnée, `eventId`, DLQ, retry, idempotence — 5 + 2 tests |
 | Service IA autonome | ✅ FastAPI, 8 endpoints, RAG sourcé, 7 outils read-only, conversations par `sub`, vision sans diagnostic — **151 tests Pytest** |
-| Tests globaux | ✅ **242 tests automatisés, 0 échec** (voir `docs/TEST_REPORT.md`) |
+| Tests globaux | ✅ **247 tests automatisés, 0 échec** et CI GitHub **9/9 jobs verts** (voir `docs/TEST_REPORT.md`) |
 | CI indépendante | ✅ `.github/workflows/ci.yml`, 6 jobs, caches, actions versionnées, 0 `continue-on-error` |
 | Docker | ✅ Profil `ai` optionnel ajouté, 12 services historiques inchangés, `config --quiet` et `docker build` verts |
 | Sécurité résiduelle | ⚠️ **ROPC sans PKCE/BFF** — risque majeur ouvert (M-11) |
@@ -31,7 +31,7 @@
 
 - 9 documents d'audit/architecture/roadmap créés dans `docs/`.
 - CI `ci-cd.yml` durcie : lockfile `routine-ms` généré, `continue-on-error` supprimés, PR vers `develop`.
-- 3 correctifs non commités **préservés** : `RabbitMQConfig.java` (binding), `AnalyseCutanee.java` (`FetchType.EAGER`), `eureka.config.ts` (`SERVICE_HOST`/`SERVICE_IP`).
+- 3 correctifs préexistants **préservés puis commités** sur `backend+fastAPI` : `RabbitMQConfig.java` (binding), `AnalyseCutanee.java` (`FetchType.EAGER`), `eureka.config.ts` (`SERVICE_HOST`/`SERVICE_IP`, remplacé depuis par un client natif `fetch` sans dépendance vulnérable).
 - 5 tests JUnit réels ont remplacé le `contextLoads()` vide de `profil-ms`.
 
 Rapport : `docs/implementation/PHASE_1_REPORT.md`.
@@ -121,8 +121,8 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 | SEC-05 | Pas d'audit horodaté des accès admin exceptionnels | Moyenne | Table d'audit immuable + alerte |
 | OPS-01 | DLQ sans rejeu ni alerte | Moyenne | Script de rejeu + métrique `dlq_depth` |
 | OPS-02 | 2 cibles Prometheus mortes, 0 dashboard Grafana | Moyenne | Scrape configs + dashboards + alertes |
-| OPS-03 | CI exécutée sur `backend+fastAPI` (run `44626474275`) : 8/9 jobs verts, **job `Security` rouge** (29 vulnérabilités npm, 8 critiques) | **Haute** | Remédier les dépendances frontend et routine-ms (`npm audit fix` puis migrations majeures ciblées) ; ne pas désactiver le job |
-| GIT-01 | Aucun commit des changements | Information | Décision utilisateur requise (historique publié Lovable) |
+| OPS-03 | CI **`success`** sur `backend+fastAPI` (run `44638826563`, commit `5578e6d`) : 9/9 jobs verts, **0 vulnérabilité** (`npm audit` ×2 + `pip-audit`) | Faible (résiduel) | Maintenir les audits à chaque évolution ; le rejeu du job gateway après incident Maven Central transitoire est documenté dans `docs/TEST_REPORT.md` §2.6 |
+| GIT-01 | Changements commités et poussés sur `backend+fastAPI` (pas de merge dans `main`, décision utilisateur) | Information | Fusionner dans `main` uniquement sur validation utilisateur |
 
 ---
 
@@ -131,15 +131,17 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 | Commande | Résultat |
 |---|---|
 | `mvn test -B -q` × 4 services Java | ✅ 28 + 4 + 2 + 2 = **36 tests**, 0 échec |
-| `npm test` + `npm run build` + `npm run lint` (`routine-ms`) | ✅ **44 tests**, 5 suites, 0 erreur |
-| `npx tsc --noEmit`, `npm run lint`, `npm run test:coverage`, `npm run build` (frontend) | ✅ **11 tests**, couverture 55,18 %, 0 erreur de lint (6 avertissements préexistants) |
-| `python -m pytest -q` (`ai-service`) | ✅ **151 tests**, 0 échec, 0 skip |
+| `npm test` + `npm run build` + `npm run lint` (`routine-ms`) | ✅ **49 tests**, 6 suites, 0 erreur |
+| `npx tsc --noEmit`, `npm run lint`, `npm run test:coverage`, `npm run build` (frontend) | ✅ **11 tests**, couverture 43,42 % sous Vitest 5, 0 erreur de lint (10 avertissements) |
+| `python -m pytest -q` (`ai-service`, pytest 9.0.3) | ✅ **151 tests**, 0 échec, 0 skip |
+| `npm audit --audit-level=high` (frontend, routine-ms) + `pip-audit --strict` (ai-service) | ✅ **0 vulnérabilité** |
+| GitHub Actions `44638826563` (`backend+fastAPI`, commit `5578e6d`) | ✅ **9/9 jobs `success`**, conclusion du run `success` |
 | `python scripts/{check_ollama,ingest_documents,evaluate_rag}.py` | ✅ exécutables tels que documentés (bug corrigé + test de régression) |
 | `docker compose config --quiet` / `--profile ai config --services` | ✅ 12 services par défaut, 14 avec le profil |
 | `docker build -t skinbeauty/ai-service:verify ./ai-service` | ✅ image construite |
 | `git diff --check` | ✅ 0 erreur |
 
-**Total : 242 tests automatisés, 0 échec.** Détail complet dans `docs/TEST_REPORT.md`.
+**Total : 247 tests automatisés, 0 échec.** Détail complet dans `docs/TEST_REPORT.md` (§2.6 pour l'historique du run GitHub Actions).
 
 ---
 
@@ -152,14 +154,14 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 5. **Faire passer tout le trafic par la Gateway**, supprimer les proxies directs (SEC-04).
 6. **Externaliser les secrets, chiffrer les volumes, fournir les migrations SQL** `keycloakSubject` (SEC-02/SEC-03).
 7. **Compléter monitoring/alerting** et rejeu DLQ (OPS-01/OPS-02).
-8. **Traiter les findings du job `Security`** remontés par le run GitHub Actions `44626474275` (OPS-03) — tous les autres jobs sont déjà verts.
-9. **Décider de la stratégie de commit** : les changements restent non commités conformément à la contrainte Lovable (GIT-01).
+8. **Maintenir la posture 0 vulnérabilité** (OPS-03) : rejouer `npm audit` + `pip-audit` à chaque montée de dépendance ; les corrections appliquées sont dans le commit `5578e6d`.
+9. **Décider de la fusion vers `main`** (GIT-01) : les changements sont déjà commités et poussés sur `backend+fastAPI`, sans merge ni réécriture d'historique.
 
 ---
 
 ## 8. Conclusion
 
-La mission a été menée **sans casser l'existant** : l'architecture microservices d'origine est intacte, les trois correctifs non commités ont été préservés, et chaque promesse de sécurité ou de test a été vérifiée par une commande réelle. Les faiblesses historiques les plus graves — identité implicite `userId=1`, IDOR, admin tout-puissant, RabbitMQ non idempotent, tests vides — sont **levées et couvertes par des tests**. Le service IA ajouté est **sécurisé par conception** (refus plutôt qu'invention) et **testé**, mais sa valeur clinique reste **non démontrée**.
+La mission a été menée **sans casser l'existant** : l'architecture microservices d'origine est intacte, les trois correctifs préexistants ont été préservés puis commités, et chaque promesse de sécurité ou de test a été vérifiée par une commande réelle. Les faiblesses historiques les plus graves — identité implicite `userId=1`, IDOR, admin tout-puissant, RabbitMQ non idempotent, tests vides — sont **levées et couvertes par des tests**. Le service IA ajouté est **sécurisé par conception** (refus plutôt qu'invention) et **testé**, mais sa valeur clinique reste **non démontrée**.
 
 Les statuts `BROKEN`/`MISSING` et les risques ci-dessus sont maintenus tels quels dans la matrice de traçabilité : **aucun embellissement, aucune validation fictive**. Ce rapport constitue le point d'entrée pour une décision de démonstration (favorable) ou de production (nécessite les 9 actions correctives listées).
 

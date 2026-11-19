@@ -196,4 +196,4 @@ Variables injectées par le profil : `OLLAMA_BASE_URL=http://ollama:11434`, `CHR
 - Aucune image NUnit/Testcontainers/Playwright n'est exécutée : la validation repose sur des tests unitaires et HTTP avec mocks.
 - Le frontend est un build **SSR TanStack Start** (`dist/client`, `dist/server`) servi par `vite preview` : il n'y a pas de `index.html` statique à la racine.
 - Le dépôt contient des fins de ligne mixtes (LF/CRLF) : `.prettierrc` utilise `endOfLine: "auto"` intentionally.
-- Aucune modification d'historique Git n'a été effectuée ; tous les changements restent non commités conformément aux contraintes Lovable.
+- Aucune modification d'historique Git n'a été effectuée (pas de force push, rebase ou merge dans `main`) ; les changements sont commités et poussés sur `backend+fastAPI`, conformément aux contraintes Lovable.

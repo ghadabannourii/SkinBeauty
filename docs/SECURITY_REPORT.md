@@ -124,6 +124,16 @@ Le service `ai-service/` est **vérifié** : `python -m pytest -q` → **151 pas
 
 **Risques IA résiduels** : aucun appel réel à Ollama/ChromaDB, conversations et vector store en mémoire, embeddings de repli lexiques, RAG évalué sur seulement 8 cas (P@5 0,500 ; refus hors corpus 0,000 au seuil smoke-test). Le job `security` de la CI couvre `npm audit`/`pip-audit`, mais aucun scan de secrets ni test d'intrusion dynamique n'a été exécuté. Aucun statut `DONE` n'est revendiqué pour l'IA au-delà du socle FastAPI (M-03).
 
+### 7.1 Remédiation des dépendances (2026-11-20, commit `5578e6d`)
+
+Le job `Security` était initialement rouge sur 29 vulnérabilités npm (8 critiques). Il est désormais **vert** sur le run GitHub [`44638826563`](https://github.com/ghadabannourii/mini_projet/actions/runs/44638826563), sans assouplissement du job :
+
+- **Frontend** : TanStack mis à jour, `zod@4.6.7`, `vitest@5.1.1`, `@vitest/coverage-v8@5.1.1` → `npm audit --audit-level=high` : **0 vulnérabilité** ; 11 tests toujours verts. `frontend/src/routeTree.gen.ts` (fichier généré, hors périmètre de modification) a été restauré à sa version git après régénération par le plugin.
+- **routine-ms** : suppression de `eureka-js-client` (chaîne `request`/`form-data`/`qs` sans correctif) au profit d'un client Eureka natif `fetch` (5 tests, heartbeat et ré-enregistrement sur 404) ; migration vers **NestJS 11** (CommonJS conservé, contrairement à NestJS 12 ESM) + `@golevelup/nestjs-rabbitmq@7` ; override ciblé `glob@14` pour l'outillage CLI. Résultat : **0 vulnérabilité**, 49 tests verts, build/lint verts.
+- **ai-service** : `pytest@9.0.3` + `pytest-asyncio@1.5.0` (la version 8.3.3 était affectée par `PYSEC-2026-1845`) → `pip-audit --strict` : **0 vulnérabilité**, 151 tests verts.
+
+Le client Eureka natif conserve `SERVICE_HOST`/`SERVICE_IP`, applique un timeout de 5 s et un heartbeat de 30 s, et ne bloque pas le démarrage si Eureka est indisponible.
+
 ---
 
 ## 8. Registre des risques résiduels
@@ -137,8 +147,8 @@ Le service `ai-service/` est **vérifié** : `python -m pytest -q` → **151 pas
 | SEC-05 | Pas d'audit horodaté des accès admin exceptionnels | Moyenne | Table d'audit immuable + alerte sur consultation d'autrui |
 | SEC-06 | DLQ sans rejeu ni alerte | Moyenne | Script de rejeu + métrique `dlq_depth` et alerte Prometheus |
 | SEC-07 | Pas de E2E navigateur | Moyenne | Playwright : login, 401/403, onboarding, logout |
-| SEC-08 | Dépendances non auditées en continu | Faible | Job `security` de `.github/workflows/ci.yml` (`npm audit`, `pip-audit`, dependency review) |
-| SEC-09 | Aucun commit des correctifs | Information | Décision utilisateur requise (historique Lovable protégé) |
+| SEC-08 | Dépendances non auditées en continu | **Faible (mitigé)** | Job `security` de `.github/workflows/ci.yml` (`npm audit`, `pip-audit`, dependency review) — **vert** sur `44638826563`, 0 vulnérabilité ; aucun scan de secrets/DAST |
+| SEC-09 | Correctifs non fusionnés dans `main` | Information | Commités/poussés sur `backend+fastAPI` (`5578e6d`) ; fusion sur décision utilisateur, sans réécriture d'historique |
 
 ---
 
@@ -148,7 +158,11 @@ Le service `ai-service/` est **vérifié** : `python -m pytest -q` → **151 pas
 |---|---|
 | `mvn test -B -q` (`profil-ms`) | 28 tests, 0 échec |
 | `mvn test -B -q` (`gateway`, `eureka-server`, `config-server`) | 4 + 2 + 2 tests, 0 échec |
-| `npm test` (`routine-ms`) | 44 tests, 0 échec |
-| `npm run test:coverage` (`frontend`) | 11 tests, 0 échec |
+| `npm test` (`routine-ms`, NestJS 11) | 49 tests, 0 échec |
+| `npm run test:coverage` (`frontend`, Vitest 5) | 11 tests, 0 échec |
+| `python -m pytest -q` (`ai-service`, pytest 9) | 151 tests, 0 échec |
 | `npm run lint` (frontend + routine-ms) | 0 erreur |
+| `npm audit --audit-level=high` (frontend + routine-ms) | 0 vulnérabilité |
+| `pip-audit -r ai-service/requirements.txt --strict` | 0 vulnérabilité |
+| GitHub Actions `44638826563` — 9 jobs | ✅ `success` (1 erreur Maven transitoire rejouée, documentée) |
 | `git diff --check` | 0 erreur |
