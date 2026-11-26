@@ -1,7 +1,7 @@
 # Rapport phase 12 — validation live de la vision avec de vraies images
 
-> **Date** : 2026-11-26  
-> **Branche** : `fix/e2e-fullstack-hardening` (commits additionnels, aucune réécriture d'historique)  
+> **Date** : 2026-11-26
+> **Branche** : `fix/e2e-fullstack-hardening` (commits additionnels, aucune réécriture d'historique)
 > **Règle appliquée** : aucun `DONE` sans code + comportement réel + test automatisé + documentation. Aucun diagnostic, score, âge de peau ni modèle comparé n'est revendiqué.
 
 ---
