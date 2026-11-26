@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import runpy
+from collections import Counter
 from pathlib import Path
+
+import pytest
 
 from app.services.ollama_client import OllamaClient
 from scripts import check_ollama, evaluate_rag, ingest_documents
@@ -147,12 +150,39 @@ def test_golden_dataset_contains_in_corpus_and_out_of_corpus_cases():
     assert any(not case["expected_refusal"] for case in cases)
 
 
+def test_golden_dataset_has_50_cases_with_required_distribution():
+    cases = load_dataset(KB / "golden_dataset.json")
+    counts = Counter(case["category"] for case in cases)
+    assert len(cases) >= 50
+    assert counts == {"conflict": 20, "routine": 15, "fitzpatrick": 10, "refusal": 5}
+    assert all(case["relevant_source_ids"] for case in cases if case["category"] == "fitzpatrick")
+
+
 def test_report_states_targets_are_provisional():
     report = EvaluationReport(5, 8, 0.5, 0.5, 0.5, 0.5, 0.5, 2, 6)
     text = format_report(report)
     assert "PROVISOIRES" in text
     assert "Precision@5 = 0.500" in text
     assert "proxy" in text
+    assert "NEEDS_VALIDATION" in text
+    assert "ATTEINTE" not in text
+
+
+def test_live_report_only_claims_targets_after_real_execution():
+    offline = EvaluationReport(5, 50, 0.9, 0.9, 0.9, 0.9, 0.9, 5, 45)
+    live = EvaluationReport(5, 50, 0.9, 0.9, 0.9, 0.9, 0.9, 5, 45, live=True)
+    assert "ATTEINTE" not in format_report(offline)
+    assert "P@5 >= 0.700 : ATTEINTE" in format_report(live)
+    assert "Refus >= 0.500 : ATTEINTE" in format_report(live)
+
+
+async def test_live_mode_refuses_without_real_ollama(monkeypatch):
+    async def unavailable(self):
+        return {"available": False, "models": [], "reason": "unavailable"}
+
+    monkeypatch.setattr(OllamaClient, "health", unavailable)
+    with pytest.raises(RuntimeError, match="Ollama réel"):
+        await evaluate_rag.run(k=5, dataset_path=KB / "golden_dataset.json", live=True)
 
 
 async def test_check_ollama_script_without_ollama(settings, monkeypatch):
@@ -180,7 +210,7 @@ async def test_evaluate_rag_script_runs_offline():
     report = await evaluate_rag.run(k=5, dataset_path=KB / "golden_dataset.json")
     values = report.as_dict()
     assert all(0.0 <= value <= 1.0 for key, value in values.items() if key != "k" and key != "cases")
-    assert values["cases"] == 8
+    assert values["cases"] == 50
 
 
 def test_documented_script_invocations_import_app():

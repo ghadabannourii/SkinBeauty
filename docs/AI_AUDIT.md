@@ -1,7 +1,7 @@
 # AI_AUDIT — DeepSkyn / SkinBeauty
 
 > Audit du service `ai-service/`, établi en Phase 1 le 2026-11-26 puis consolidé le 2026-11-26 après implémentation. Remplace `docs/audit/AI_AUDIT.md` qui affirmait à tort « 0 ligne Python / 0 appel LLM » alors que le service complet existe.
-> Preuves courantes : lecture du code et `python -m pytest -q` → **179 tests OK** (dont 4 tests de limites de lecture, 2 tests de readiness et 9 tests de limitation de requêtes). Les chiffres **164** et **170** cités dans les rapports de phase sont antérieurs à ces ajouts. Détail : `docs/TEST_AUDIT.md`.
+> Preuves courantes : lecture du code et `python -m pytest -q` → **203 tests OK** (dont 4 tests de limites de lecture, 2 tests de readiness, 9 tests de limitation locale et 8 tests Redis factice, 7 tests d'URL signée). Les chiffres **164**, **170** et **179** cités dans les rapports de phase sont antérieurs à ces ajouts. Détail : `docs/TEST_AUDIT.md`.
 
 ## 1. Routes réelles (`ai-service/app/api/v1/router.py`)
 
@@ -42,7 +42,7 @@
 | Ingestion | `IMPLEMENTED` | whitelist extensions, dédup SHA256, chunking, métadonnées `language`/`version` ; lectures bornées |
 | Retrieval | `PARTIALLY_IMPLEMENTED` | seuillage + dédup, mais pas de filtres métadonnées ni MMR |
 | Citations / abstention | `IMPLEMENTED` | contexte dans `<untrusted_data>`, validation des citations, filtre de sortie, refus si preuve insuffisante |
-| Évaluation RAG | `NEEDS_VALIDATION` | `scripts/evaluate_rag.py` + **8 cas** seulement (cible ≥ 50) ; P@5 0,500 / MRR 0,750, cibles non atteintes |
+| Évaluation RAG | `NEEDS_VALIDATION` | `scripts/evaluate_rag.py` + **50 cas** dans `golden_dataset.json` ; P@5 ≥ 0,700 et Refus ≥ 0,500 non mesurés sans Ollama/Chroma réels (`docs/AI_VALIDATION_REPORT.md`) |
 
 ## 4. Vision — pas de faux diagnostic
 
@@ -54,7 +54,7 @@
 
 `IMPLEMENTED` : API FastAPI, JWT/ownership, conversations persistantes, garde-fous de base, health/ready/metrics, uploads bornés, rate limiting local par `sub`.
 `PARTIALLY_IMPLEMENTED` : vision `QUALITY_ONLY`, RAG hors-ligne lexical, tool calling sans adaptateurs, Chroma désactivé, rate limiting non distribué et non différencié par plan.
-`NEEDS_VALIDATION` : Ollama réel, Chroma, jeu doré ≥ 50 cas.
-`MISSING` : Groq (volontairement), modération externe, modèle dermatologique validé, store de limitation partagé.
+`NEEDS_VALIDATION` : Ollama réel, Chroma, métriques P@5/Refus sur les 50 cas, stockage MinIO et Redis réels.
+`MISSING` : Groq (volontairement), modération externe, modèle dermatologique validé.
 
-Priorités : (1) étendre le golden dataset à ≥ 50 cas ; (2) valider Ollama avec modèles téléchargés ; (3) filtres `language`/`version` + MMR ; (4) rendre la limitation distribuée et la lier à l'entitlement Premium ; (5) maintenir `QUALITY_ONLY` tant qu'aucun modèle validé n'existe.
+Priorités : (1) exécuter `evaluate_rag.py --live` avec Ollama/Chroma et mesurer P@5 ≥ 0,700 / Refus ≥ 0,500 ; (2) filtres `language`/`version` + MMR ; (3) activer Redis et lier les quotas à l'entitlement Premium ; (4) provisionner le bucket MinIO et valider les URLs signées ; (5) maintenir `QUALITY_ONLY` tant qu'aucun modèle validé n'existe.

@@ -12,6 +12,7 @@ pytest==9.0.3
 pytest-asyncio==1.5.0
 
 # Optionnels (imports protégés, tests doivent passer sans eux) :
+# redis                              # limiteur distribué ; import paresseux, repli mémoire sinon
 # opencv-python-headless==5.0.0.93   # netteté/luminosité ; repli pure Python sinon
 # chromadb                            # vector store persistant ; mémoire par défaut
 # pypdf==6.21.4                       # extraction PDF ; .txt/.md fonctionnent sans

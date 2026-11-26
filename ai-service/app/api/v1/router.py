@@ -32,6 +32,7 @@ from ...services.chat_service import ChatService, ExplanationService
 from ...services.ingestion_service import IngestionService
 from ...services.ollama_client import OllamaClient
 from ...services.safety_service import Language
+from ...services.storage_service import StorageService
 from ...services.vision_service import ImageInput, MAX_IMAGE_BYTES, MAX_IMAGES, VisionService
 from ...workers.jobs import get_ingest_job_store
 from .deps import (
@@ -40,6 +41,7 @@ from .deps import (
     get_explanation_service,
     get_ingestion,
     get_ollama,
+    get_storage,
     get_store,
     get_vision,
 )
@@ -324,6 +326,8 @@ async def analyze_vision(
     question: str | None = Form(None),
     ctx: AuthContext = Depends(get_auth_context),
     service: VisionService = Depends(get_vision),
+    storage: StorageService | None = Depends(get_storage),
+    settings: Settings | None = Depends(get_settings),
 ) -> VisionAnalysisResponse:
     # Le nombre est vérifié avant toute lecture : 6 fichiers ne doivent pas
     # être mis en mémoire avant d'être rejetés.
@@ -344,7 +348,7 @@ async def analyze_vision(
             raise AIError(400, "VALIDATION_ERROR", "Volume total d'images trop volumineux.")
         images.append(ImageInput(data=data, filename=file.filename or ""))
 
-    return await service.analyze(
+    response = await service.analyze(
         images,
         consent=image_consent,
         language=language,
@@ -352,3 +356,10 @@ async def analyze_vision(
         analysis_id=analysis_id,
         question=question,
     )
+    # Stockage privé optionnel : uniquement si toutes les variables sont
+    # présentes. Aucun changement de contrat, aucune URL signée rendue, aucun
+    # historique d'analyse fabriqué.
+    if isinstance(settings, Settings) and isinstance(storage, StorageService):
+        if settings.AI_STORAGE_ENABLED and storage.configured:
+            storage.store_images(images, analysis_id=response.analysis_id)
+    return response

@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     AI_RATE_LIMIT_CHAT_PER_MINUTE: int = 60
     AI_RATE_LIMIT_VISION_PER_MINUTE: int = 20
     AI_RATE_LIMIT_WINDOW_SECONDS: float = 60.0
+    # Redis optionnel : vide = limiteur mémoire local par processus.
+    # Le driver `redis` est importé paresseusement : aucune dépendance pip
+    # supplémentaire n'est requise pour les tests ni pour le mode local.
+    AI_REDIS_URL: str = ""
+    AI_REDIS_DB: int = 0
 
     AI_MAX_MESSAGE_CHARS: int = 4_000
     AI_MAX_HISTORY_TURNS: int = 10
@@ -78,12 +83,42 @@ class Settings(BaseSettings):
     AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS: float = 30.0
     AI_VERSION: str = "0.1.0-foundations"
 
+    # --- Stockage privé des images (optionnel, hors du contrat vision) ----
+    # Config incomplète = aucun stockage ; le comportement QUALITY_ONLY reste
+    # identique. Aucun secret n'est codé en dur (voir .env.example).
+    AI_STORAGE_ENABLED: bool = False
+    AI_STORAGE_ENDPOINT: str = ""
+    AI_STORAGE_BUCKET: str = ""
+    AI_STORAGE_ACCESS_KEY: str = ""
+    AI_STORAGE_SECRET_KEY: str = ""
+
     @field_validator("OLLAMA_BASE_URL")
     @classmethod
     def _check_url(cls, value: str) -> str:
         if not value.startswith(("http://", "https://")):
             raise ValueError("OLLAMA_BASE_URL doit être une URL http(s)")
         return value.rstrip("/")
+
+    @field_validator("AI_REDIS_URL")
+    @classmethod
+    def _check_redis_url(cls, value: str) -> str:
+        if value and not value.startswith(("redis://", "rediss://")):
+            raise ValueError("AI_REDIS_URL doit être une URL redis:// ou rediss://")
+        return value
+
+    @field_validator("AI_STORAGE_ENDPOINT")
+    @classmethod
+    def _check_storage_endpoint(cls, value: str) -> str:
+        if value and not value.startswith(("http://", "https://")):
+            raise ValueError("AI_STORAGE_ENDPOINT doit être une URL http(s)")
+        return value.rstrip("/") if value else value
+
+    @field_validator("AI_REDIS_DB")
+    @classmethod
+    def _redis_db(cls, value: int) -> int:
+        if not 0 <= value <= 15:
+            raise ValueError("AI_REDIS_DB doit être dans [0, 15]")
+        return value
 
     @field_validator("OLLAMA_TIMEOUT_SECONDS", "AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS")
     @classmethod

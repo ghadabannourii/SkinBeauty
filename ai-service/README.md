@@ -32,7 +32,8 @@ python scripts/check_ollama.py
 python scripts/ingest_documents.py --file knowledge_base/skin_knowledge_sample.md \
   --source-id skin-sample-v1 --title "Fiche PFE" --version 1.0 --language fr \
   --license "PFE-interne" --validated-by "equipe-pfe"
-python scripts/evaluate_rag.py
+python scripts/evaluate_rag.py                    # smoke-test hors ligne, 50 cas, NEEDS_VALIDATION
+python scripts/evaluate_rag.py --live             # exige Ollama + Chroma réels (voir docs/AI_VALIDATION_REPORT.md)
 ```
 
 Docker :
@@ -66,6 +67,12 @@ docker run --rm -p 8000:8000 --env-file .env skinbeauty-ai
 | `AI_ENVIRONMENT` | `dev` | `production` + auth désactivée → refus au démarrage |
 | `AI_MAX_MESSAGE_CHARS` / `AI_MAX_HISTORY_TURNS` | `4000` / `10` | Bornes conversation |
 | `AI_CONVERSATIONS_DB` | `./data/conversations.sqlite3` | Base SQLite des conversations (`:memory:` **uniquement** pour les tests). Ouverte au démarrage : un chemin non inscriptible fait échouer le service |
+| `AI_RATE_LIMIT_CHAT_PER_MINUTE` / `AI_RATE_LIMIT_VISION_PER_MINUTE` | `60` / `20` | Quotas par `sub` (`0` interdit en production) |
+| `AI_RATE_LIMIT_WINDOW_SECONDS` | `60` | Fenêtre glissante |
+| `AI_REDIS_URL` / `AI_REDIS_DB` | vides / `0` | Limiteur **distribué** optionnel ; vide = mémoire locale. `redis` est optionnel (import paresseux). Si Redis tombe, le limiteur seul autorise la requête (fail-open journalisé) |
+| `AI_STORAGE_ENABLED` | `false` | Active le stockage privé des images **uniquement si les 4 variables ci-dessous sont présentes** |
+| `AI_STORAGE_ENDPOINT` / `AI_STORAGE_BUCKET` | vides | Endpoint S3/MinIO et bucket privé (URLs PUT signées SigV4, 1 h) |
+| `AI_STORAGE_ACCESS_KEY` / `AI_STORAGE_SECRET_KEY` | vides | Identifiants factices en tests, jamais versionnés ; config incomplète = aucune image stockée |
 | `AI_TOOLS_ENABLED` | `true` | Registre désactivable |
 | `AI_VERSION` | `0.1.0-foundations` | Version renvoyée par `/health` |
 
@@ -114,12 +121,16 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
 - **Outils** : 7 outils en lecture seule, validation JSON Schema, liste blanche
   par rôle, aucun argument d'identité accepté (`userId`, `sub`, …), audit sans
   PII. Le LLM **demande**, le backend **décide**.
-- **Vision** : `QUALITY_ONLY`, `detectedFeatures=[]`, `confidence=null`, aucun
-  score/pathologie/âge de peau. Aucune inférence tant qu'aucun modèle n'a été
-  audité (voir `knowledge_base/MODEL_AUDIT.md`). Le champ `question` est accepté
+- **Vision** : `QUALITY_ONLY`, `detectedFeatures=[]`, `confidence=null`,
+  `modelVersion=none`, `recommendations=[]`, aucun score/pathologie/âge de peau.
+  Aucune inférence tant qu'aucun modèle n'a été audité (voir
+  `knowledge_base/MODEL_AUDIT.md`). Le champ `question` est accepté
   (≤ 500 caractères) mais renvoie `questionReceived=true` et
   `questionStatus="NOT_INTERPRETED"` : son texte n'est ni renvoyé ni stocké ni
-  transmis à un modèle.
+  transmis à un modèle. Si le stockage privé est entièrement configuré, les
+  images sont déposées dans le bucket via des URLs signées ; aucun historique
+  d'analyse n'est créé et le corps de réponse reste identique. Sinon, aucune
+  image n'est envoyée.
 - **Identité / logs** : `sub` haché dans l'audit, aucun prompt, token, image ou
   donnée de santé dans les logs/métriques.
 
@@ -133,6 +144,11 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
   vérifiés ; netteté/luminosité sont marquées `passed=null` (non mesurées).
 - Sans pypdf : l'ingestion PDF est refusée explicitement ; `.txt`/`.md` restent
   utilisables.
+- Sans `AI_REDIS_URL` (ou si Redis est indisponible) : limiteur mémoire par
+  processus, fail-open **uniquement pour ce limiteur** ; auth, LLM et stockage
+  ne bénéficient d'aucun repli silencieux.
+- Sans configuration complète `AI_STORAGE_*` : `/vision/analyze` reste
+  `QUALITY_ONLY` sans déposer la moindre image.
 
 ## 6. Limitations honnêtes
 
@@ -146,14 +162,16 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
    pas une vraie tâche RabbitMQ/Celery.
 3. **Embeddings de repli lexicaux** (`DeterministicEmbedder`) : ils servent aux
    tests/démos hors ligne ; les similarités doivent être recalibrées avec le
-   modèle Ollama. Le script d'évaluation utilise ce repli et son jeu de 8 cas :
-   les cibles Precision@5/Recall@5/MRR de l'audit sont **provisoires, non
-   validées**.
+   modèle Ollama. Le jeu doré contient 50 cas mais le mode par défaut du script
+   reste hors ligne : les cibles P@5 ≥ 0,700 et Refus ≥ 0,500 sont
+   **NEEDS_VALIDATION**, jamais déclarées atteintes sans `--live` (voir
+   `docs/AI_VALIDATION_REPORT.md`).
 4. **Pas d'adaptateurs profil-ms / routine-ms** : `/analysis/explain` exige un
    `snapshot` de faits fourni par l'appelant ; sans snapshot, 422. Les outils
    qui liraient ces services répondent `available=false` plutôt que d'inventer.
-5. **Pas de rate limiting distribué, pas de modération externe, pas de
-   streaming SSE** dans cette fondation.
+5. **Rate limiting distribué optionnel** (Redis) ; pas de modération externe ni
+   de streaming SSE dans cette fondation. Le stockage d'images reste optionnel
+   et ne produit aucune interprétation clinique.
 6. **Aucun modèle vision validé** : aucun diagnostic, score ou prédiction
    pathologique n'est produit, volontairement.
 

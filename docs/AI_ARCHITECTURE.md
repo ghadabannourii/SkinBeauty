@@ -51,15 +51,16 @@ Douze décorateurs de route sont présents dans `ai-service/app/api/v1/router.py
 
 ## 3. Configuration
 
-`Settings` est un `BaseSettings` Pydantic dont les champs portent les noms des variables d'environnement (`ai-service/app/core/config.py:21-79`). Validations : URL `http(s)`, timeout/cooldown strictement positifs, retries/`top_k`/`chunk_tokens` ≥ 1, température dans `[0,1]`, similarité dans `[-1,1]`, overlap ≥ 0 et inférieur aux tokens de chunk, limites de taille ≥ 1, quotas ≥ 0, fenêtre > 0, `AI_AUTH_ENABLED=false` interdit en production, quota zéro interdit en production, `AI_DEV_SUB` non vide (`:81-156`).
+`Settings` est un `BaseSettings` Pydantic dont les champs portent les noms des variables d'environnement (`ai-service/app/core/config.py`). Validations : URL `http(s)` pour Ollama et le stockage, `redis://`/`rediss://` pour `AI_REDIS_URL`, `AI_REDIS_DB` dans `[0,15]`, timeout/cooldown strictement positifs, retries/`top_k`/`chunk_tokens` ≥ 1, température dans `[0,1]`, similarité dans `[-1,1]`, overlap ≥ 0 et inférieur aux tokens de chunk, limites de taille ≥ 1, quotas ≥ 0, fenêtre > 0, `AI_AUTH_ENABLED=false` interdit en production, quota zéro interdit en production, `AI_DEV_SUB` non vide.
 
-Aperçu des groupes (valeurs et commentaires complets : `ai-service/.env.example`, `ai-service/README.md:45-76`) :
+Aperçu des groupes (valeurs et commentaires complets : `ai-service/.env.example` et la section 2 de `ai-service/README.md`) :
 
 | Groupe | Variables (valeur d'exemple non secrète) | Criticité |
 |---|---|---|
 | Ollama | `OLLAMA_BASE_URL=http://ollama:11434`, `OLLAMA_CHAT_MODEL=llama3.1:8b`, `OLLAMA_EMBEDDING_MODEL=nomic-embed-text`, `OLLAMA_TIMEOUT_SECONDS=45`, `OLLAMA_MAX_RETRIES=2`, `OLLAMA_TEMPERATURE=0.2`, `OLLAMA_KEEP_ALIVE=5m`, `OLLAMA_ENABLED=true` | **Critique** : l'URL d'Ollama doit être restreinte au réseau interne ; aucun téléchargement automatique. |
 | Authentification | `AI_AUTH_ENABLED=true`, `AI_JWT_PUBLIC_KEY=` (vide), `AI_JWKS_URL=` (vide), `AI_JWT_ALGORITHM=RS256`, `AI_JWT_ISSUER`, `AI_JWT_AUDIENCE`, `AI_DEV_SUB`, `AI_ENVIRONMENT=dev`, `AI_CONVERSATIONS_DB=./data/conversations.sqlite3` | **Critique** : échec fermé sans clé/JWKS ; mode dev interdit en production. Aucune clé ni secret n'est codé en dur ni reproduit ici. |
-| Limitation de requêtes | `AI_RATE_LIMIT_CHAT_PER_MINUTE=60`, `AI_RATE_LIMIT_VISION_PER_MINUTE=20`, `AI_RATE_LIMIT_WINDOW_SECONDS=60` | **Critique** : quotas à réduire par environnement ; zéro interdit en production. |
+| Limitation de requêtes | `AI_RATE_LIMIT_CHAT_PER_MINUTE=60`, `AI_RATE_LIMIT_VISION_PER_MINUTE=20`, `AI_RATE_LIMIT_WINDOW_SECONDS=60`, `AI_REDIS_URL=` (vide), `AI_REDIS_DB=0` | **Critique** : quotas à réduire par environnement ; zéro interdit en production. Redis vide = limiteur mémoire local. |
+| Stockage privé d'images | `AI_STORAGE_ENABLED=false`, `AI_STORAGE_ENDPOINT=`, `AI_STORAGE_BUCKET=`, `AI_STORAGE_ACCESS_KEY=`, `AI_STORAGE_SECRET_KEY=` (tous vides par défaut) | **Critique** : secrets fournis par l'environnement ; configuration incomplète = aucun stockage et réponse vision inchangée. |
 | Outils | `AI_TOOLS_ENABLED=true`, `AI_CIRCUIT_BREAKER_THRESHOLD=3`, `AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS=30` | **Critique** : registre désactivable, refus centralisé des outils non autorisés. |
 | Vector store / RAG | `CHROMA_ENABLED=false`, `CHROMA_PERSIST_DIR`, `CHROMA_COLLECTION`, `RAG_TOP_K=5`, `RAG_MIN_SIMILARITY=0.35`, `RAG_CHUNK_TOKENS=800`, `RAG_CHUNK_OVERLAP=120`, `RAG_MAX_SOURCE_BYTES=2000000`, `RAG_MAX_CONTEXT_CHARS=12000` | Standard : Chroma absent par défaut, stockage mémoire non persistant. |
 | Autres limites | `AI_MAX_MESSAGE_CHARS=4000`, `AI_MAX_HISTORY_TURNS=10`, `AI_VERSION=0.1.0-foundations` | Standard. |
@@ -101,14 +102,27 @@ Codes et familles de `code` produits (`ai-service/app/core/errors.py:89-104`) :
 
 ## 6. Limitation de requêtes
 
-Implémentée dans `ai-service/app/core/rate_limit.py:22-76` et câblée uniquement sur `/chat` et `/vision/analyze` (`router.py:155`, `:318`).
+Implémentée dans `ai-service/app/core/rate_limit.py` et câblée uniquement sur `/chat` et `/vision/analyze` (`router.py`, dépendances `limit_chat` / `limit_vision`).
 
 | Route | Dépendance | Variable | Défaut | Fenêtre | Production |
 |---|---|---|---|---|---|
 | `POST /chat` | `limit_chat` | `AI_RATE_LIMIT_CHAT_PER_MINUTE` | `60` | `AI_RATE_LIMIT_WINDOW_SECONDS=60` | quota `0` refusé au démarrage |
 | `POST /vision/analyze` | `limit_vision` | `AI_RATE_LIMIT_VISION_PER_MINUTE` | `20` | idem | quota `0` refusé au démarrage |
 
-Mécanisme : fenêtre glissante par clé `(bucket, sub)` avec `threading.Lock` et `time.monotonic()` ; les événements plus vieux que la fenêtre sont supprimés ; dépassement → `AIError(429, "RATE_LIMITED", retryable=True, details=[{field: "retry_after", reason: ...}])`, avec `retry_after = max(1, int(window - (now - events[0])) + 1)` (`:27-45`). Une limite ≤ 0 désactive le contrôle hors production (`config.py:130-153`). Les buckets `chat` et `vision` sont indépendants. La clé est **locale au processus** : aucun état distribué, aucune étiquette `sub` dans les métriques ou les logs.
+Deux stores partagent le même contrat `check(bucket, sub, limit, window_seconds)` et la même enveloppe d'erreur `AIError(429, "RATE_LIMITED", retryable=True, details=[{field: "retry_after", reason: ...}])` :
+
+- **Sans `AI_REDIS_URL`** : fenêtre glissante locale par clé `(bucket, sub)`, `threading.Lock` et `time.monotonic()` (comportement historique, `app/core/rate_limit.py`).
+- **Avec `AI_REDIS_URL`** : sorted set Redis partagé entre réplicas, décision atomique par script Lua (`ZREMRANGEBYSCORE`, `ZCARD`, `ZADD`, `PEXPIRE` = TTL de la fenêtre). La clé `ai:ratelimit:v1:{bucket}:{sha256(sub)}` ne contient jamais le `sub` en clair. Le driver `redis` est importé paresseusement : aucune dépendance pip obligatoire. `AI_REDIS_DB` est validé dans `[0, 15]`.
+
+Une limite ≤ 0 désactive le contrôle hors production. Les buckets `chat` et `vision` restent indépendants. Aucune étiquette `sub` n'entre dans les métriques ou les logs.
+
+**Fail-open explicite et limité au limiteur** : si le paquet `redis`, la connexion, le `ping` ou l'`eval` échouent, la requête est autorisée et un avertissement sans `sub` est journalisé ; le repli mémoire prend le relais. Ce comportement ne s'applique **pas** à l'authentification, à Ollama ni au stockage d'images.
+
+### 6.1 Stockage privé optionnel des images
+
+`app/services/storage_service.py` signe des URL PUT S3/MinIO avec AWS Signature V4 : requête canonicalisée (`PUT`, URI, query triée, `host`, `UNSIGNED-PAYLOAD`), HMAC-SHA256 en chaîne (`AWS4` + secret → date → région → `s3` → `aws4_request`) et `X-Amz-Expires=3600`. Aucune dépendance pip : seul `urllib.request` est utilisé pour le PUT. Les clés d'objet sont dérivées de l'identifiant d'analyse assaini, de la date et d'une empreinte SHA-256 du contenu, jamais du nom de fichier ni du `sub`.
+
+`POST /vision/analyze` appelle `StorageService.store_images` uniquement si `AI_STORAGE_ENABLED=true` **et** si `AI_STORAGE_ENDPOINT`, `AI_STORAGE_BUCKET`, `AI_STORAGE_ACCESS_KEY`, `AI_STORAGE_SECRET_KEY` sont tous renseignés. Sinon, aucune image n'est transmise et le contrat `QUALITY_ONLY` reste inchangé (`detectedFeatures=[]`, `confidence=null`, `modelVersion=none`, `recommendations=[]`, `questionStatus=NOT_INTERPRETED`). Aucune URL signée n'est renvoyée au client et aucun historique d'analyse n'est fabriqué. Contrairement au limiteur, un échec de stockage n'est pas masqué : il répond `503 SERVICE_UNAVAILABLE`.
 
 ## 7. Limites explicites
 
@@ -116,6 +130,6 @@ Mécanisme : fenêtre glissante par clé `(bucket, sub)` avec `threading.Lock` e
 - Aucun adaptateur vers `profil-ms`/`routine-ms` : `/analysis/explain` exige un snapshot fourni par l'appelant ; les outils sans source répondent `available=false`.
 - Pas de base conversationnelle partagée entre réplicas, ni politique de rétention, ni audit d'accès aux conversations.
 - Chroma non installé par défaut : vector store en mémoire, non persistant ; PDF optionnel ; pas de streaming SSE, ni modération externe, ni téléchargement automatique de modèle.
-- L'évaluation RAG repose sur 8 cas golden et des cibles provisoires non validées (`scripts/evaluate_rag.py`) ; aucun appel Ollama/Chroma réel n'est validé. Détails, verdicts et historique : `docs/AI_AUDIT.md` et `docs/AI_EVALUATION_REPORT.md`.
+- L'évaluation RAG repose sur 50 cas (20 conflits, 15 routines, 10 Fitzpatrick, 5 refus). Le mode par défaut est hors ligne et ne déclare jamais les cibles P@5 ≥ 0,700 / Refus ≥ 0,500 comme atteintes ; état **NEEDS_VALIDATION** tant que `--live` n'a pas exécuté Ollama et Chroma réels (`docs/AI_VALIDATION_REPORT.md`). Historique : `docs/AI_AUDIT.md` et `docs/AI_EVALUATION_REPORT.md`.
 
-> Les statuts et comptes courants sont dans `docs/AI_AUDIT.md` et `docs/TEST_STRATEGY.md` (179 tests exécutés). Les chiffres 151/155/160/164/170 cités dans les rapports de phase sont historiques.
+> Les statuts et comptes courants sont dans `docs/AI_AUDIT.md` et `docs/TEST_STRATEGY.md` (203 tests IA exécutés, 434 au total). Les chiffres 151/155/160/164/170/179 cités dans les rapports de phase sont historiques.

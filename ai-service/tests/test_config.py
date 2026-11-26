@@ -71,3 +71,43 @@ def test_reload_settings_cache():
     second = reload_settings()
     assert second is get_settings()
     assert first is not second
+
+
+def test_optional_redis_and_storage_defaults_are_safe():
+    settings = Settings(_env_file=None)
+    assert settings.AI_REDIS_URL == ""
+    assert settings.AI_REDIS_DB == 0
+    assert settings.AI_STORAGE_ENABLED is False
+    assert settings.AI_STORAGE_ENDPOINT == ""
+    assert settings.AI_STORAGE_BUCKET == ""
+    assert settings.AI_STORAGE_ACCESS_KEY == ""
+    assert settings.AI_STORAGE_SECRET_KEY == ""
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("AI_REDIS_URL", "http://redis:6379"),
+        ("AI_REDIS_DB", -1),
+        ("AI_REDIS_DB", 16),
+        ("AI_STORAGE_ENDPOINT", "minio:9000"),
+    ],
+)
+def test_invalid_optional_infrastructure_configuration_rejected(field, value):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{field: value})
+
+
+def test_valid_optional_infrastructure_configuration():
+    settings = Settings(
+        _env_file=None,
+        AI_REDIS_URL="redis://redis:6379",
+        AI_REDIS_DB=3,
+        AI_STORAGE_ENABLED=True,
+        AI_STORAGE_ENDPOINT="http://minio:9000/",
+        AI_STORAGE_BUCKET="private-images",
+        AI_STORAGE_ACCESS_KEY="fake-access-key",
+        AI_STORAGE_SECRET_KEY="fake-secret-key",
+    )
+    assert settings.AI_STORAGE_ENDPOINT == "http://minio:9000"
+    assert settings.AI_REDIS_DB == 3

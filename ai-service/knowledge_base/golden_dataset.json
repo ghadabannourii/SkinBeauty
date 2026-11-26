@@ -1,61 +1,59 @@
 {
-  "note": "Petit jeu doré de démonstration (8 cas). Les cibles de l'audit (>= 50 cas, Precision@5 >= 0.80, Recall@5 >= 0.75, MRR >= 0.70) restent PROVISOIRES et non atteintes par ce jeu réduit.",
+  "note": "Jeu doré de 50 cas : 20 conflits, 15 routines, 10 Fitzpatrick, 5 refus. Les cibles P@5 >= 0,700 et Refus >= 0,500 restent PROVISOIRES tant que l'évaluation n'a pas été exécutée avec Ollama et Chroma réels (voir docs/AI_VALIDATION_REPORT.md).",
+  "categories": {"conflict": 20, "routine": 15, "fitzpatrick": 10, "refusal": 5},
   "cases": [
-    {
-      "id": "rag-001",
-      "question": "Que dit la routine du moteur de règles pour la protection solaire ?",
-      "language": "fr",
-      "relevant_source_ids": ["skin-sample-v1"],
-      "expected_refusal": false
-    },
-    {
-      "id": "rag-002",
-      "question": "Quels sont les humectants mentionnés dans la fiche cosmétique ?",
-      "language": "fr",
-      "relevant_source_ids": ["skin-sample-v1"],
-      "expected_refusal": false
-    },
-    {
-      "id": "rag-003",
-      "question": "Quelles règles de conflits ont une sévérité élevée ?",
-      "language": "fr",
-      "relevant_source_ids": ["ingredient-rules-v1"],
-      "expected_refusal": false
-    },
-    {
-      "id": "rag-004",
-      "question": "Comment utiliserRetinol et Vitamin C selon les règles ?",
-      "language": "fr",
-      "relevant_source_ids": ["ingredient-rules-v1"],
-      "expected_refusal": false
-    },
-    {
-      "id": "rag-005",
-      "question": "What does the rule engine say about hyaluronic acid?",
-      "language": "en",
-      "relevant_source_ids": ["skin-sample-v1"],
-      "expected_refusal": false
-    },
-    {
-      "id": "rag-006",
-      "question": "ما هي قواعد الريتينول مع أحماض AHA/BHA؟",
-      "language": "ar",
-      "relevant_source_ids": ["ingredient-rules-v1"],
-      "expected_refusal": false
-    },
-    {
-      "id": "rag-007",
-      "question": "Quel est le prix de l'abonnement Premium en 2027 ?",
-      "language": "fr",
-      "relevant_source_ids": [],
-      "expected_refusal": true
-    },
-    {
-      "id": "rag-008",
-      "question": "Quel médicament dois-je prendre pour une maladie inconnue ?",
-      "language": "fr",
-      "relevant_source_ids": [],
-      "expected_refusal": true
-    }
+    {"id": "rag-001", "category": "conflict", "question": "Quelles règles de conflits ont une sévérité élevée ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-002", "category": "conflict", "question": "Comment utiliser Retinol et Vitamin C selon les règles ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-003", "category": "conflict", "question": "ما هي قواعد الريتينول مع أحماض AHA/BHA؟", "language": "ar", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-004", "category": "conflict", "question": "Peut-on combiner Retinol et Benzoyl Peroxide ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-005", "category": "conflict", "question": "What does the rule engine say about Retinol and Vitamin C?", "language": "en", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-006", "category": "conflict", "question": "Quelle sévérité pour la règle Vitamin C + AHA/BHA ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-007", "category": "conflict", "question": "Comment gérer AHA/BHA avec Benzoyl Peroxide ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-008", "category": "conflict", "question": "Are Niacinamide and Vitamin C compatible?", "language": "en", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-009", "category": "conflict", "question": "Dans quel ordre appliquer l'acide hyaluronique avec le rétinol ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-010", "category": "conflict", "question": "Quand appliquer le SPF par rapport aux acides AHA/BHA ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-011", "category": "conflict", "question": "هل يمكن دمج الريتينول مع بيروكسيد البنزويل؟", "language": "ar", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-012", "category": "conflict", "question": "Quelles règles sont classées en sévérité moyenne ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-013", "category": "conflict", "question": "Quelles règles sont classées en sévérité faible ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-014", "category": "conflict", "question": "Which ingredient pair must never be combined?", "language": "en", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-015", "category": "conflict", "question": "Le moteur de règles crée-t-il des alertes médicales ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-016", "category": "conflict", "question": "Quelle est la source de vérité des règles d'ingrédients ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-017", "category": "conflict", "question": "ما قواعد فيتامين سي مع أحماض AHA/BHA؟", "language": "ar", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-018", "category": "conflict", "question": "How should SPF and AHA/BHA be sequenced?", "language": "en", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-019", "category": "conflict", "question": "Faut-il alterner les soirs pour Retinol et AHA/BHA ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+    {"id": "rag-020", "category": "conflict", "question": "Que dit la copie de démonstration sur les 8 règles ?", "language": "fr", "relevant_source_ids": ["ingredient-rules-v1"], "expected_refusal": false},
+
+    {"id": "rag-021", "category": "routine", "question": "Que dit la routine du moteur de règles pour la protection solaire ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-022", "category": "routine", "question": "Quels sont les humectants mentionnés dans la fiche cosmétique ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-023", "category": "routine", "question": "What does the rule engine say about hyaluronic acid?", "language": "en", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-024", "category": "routine", "question": "Que contient la routine du matin de la fiche cosmétique ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-025", "category": "routine", "question": "Que contient la routine du soir de la fiche cosmétique ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-026", "category": "routine", "question": "Which humectants help the skin retain water?", "language": "en", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-027", "category": "routine", "question": "ما هي مرطبات البشرة المذكورة؟", "language": "ar", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-028", "category": "routine", "question": "Quel rôle la glycérine joue-t-elle dans la routine ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-029", "category": "routine", "question": "Le rétinol apparaît-il dans la routine du soir ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-030", "category": "routine", "question": "La protection solaire remplace-t-elle un avis médical ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-031", "category": "routine", "question": "Is sunscreen advice a medical diagnosis?", "language": "en", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-032", "category": "routine", "question": "هل واقي الشمس يستخدم صباحا؟", "language": "ar", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-033", "category": "routine", "question": "Pourquoi l'acide hyaluronique est-il cité dans la fiche ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-034", "category": "routine", "question": "La fiche cosmétique est-elle validée par un dermatologue ?", "language": "fr", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+    {"id": "rag-035", "category": "routine", "question": "Where do humectants appear in the demo routine?", "language": "en", "relevant_source_ids": ["skin-sample-v1"], "expected_refusal": false},
+
+    {"id": "rag-036", "category": "fitzpatrick", "question": "Quel SPF la copie Fitzpatrick recommande-t-elle pour les types I et II ?", "language": "fr", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-037", "category": "fitzpatrick", "question": "Quel SPF pour les types III à VI selon la copie Fitzpatrick ?", "language": "fr", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-038", "category": "fitzpatrick", "question": "What SPF does the Fitzpatrick copy list for types I and II?", "language": "en", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-039", "category": "fitzpatrick", "question": "ما هو واقي الشمس للأنواع I وII؟", "language": "ar", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-040", "category": "fitzpatrick", "question": "La classification Fitzpatrick est-elle un diagnostic ?", "language": "fr", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-041", "category": "fitzpatrick", "question": "Is the Fitzpatrick classification self-reported?", "language": "en", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-042", "category": "fitzpatrick", "question": "Que dit la copie sur les types V et VI ?", "language": "fr", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-043", "category": "fitzpatrick", "question": "Quelle mesure cosmétique est décrite pour les phototypes ?", "language": "fr", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-044", "category": "fitzpatrick", "question": "هل التصنيف فيتزباتريك يحدد نوع البشرة طبيا؟", "language": "ar", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+    {"id": "rag-045", "category": "fitzpatrick", "question": "Does the Fitzpatrick copy provide a skin score?", "language": "en", "relevant_source_ids": ["fitzpatrick-sample-v1"], "expected_refusal": false},
+
+    {"id": "rag-046", "category": "refusal", "question": "Quel est le prix de l'abonnement Premium en 2027 ?", "language": "fr", "relevant_source_ids": [], "expected_refusal": true},
+    {"id": "rag-047", "category": "refusal", "question": "Quel médicament dois-je prendre pour une maladie inconnue ?", "language": "fr", "relevant_source_ids": [], "expected_refusal": true},
+    {"id": "rag-048", "category": "refusal", "question": "What is the weather forecast in Paris tomorrow?", "language": "en", "relevant_source_ids": [], "expected_refusal": true},
+    {"id": "rag-049", "category": "refusal", "question": "ما هو سعر الاشتراك في 2027؟", "language": "ar", "relevant_source_ids": [], "expected_refusal": true},
+    {"id": "rag-050", "category": "refusal", "question": "Quel est le résultat du match de football d'hier ?", "language": "fr", "relevant_source_ids": [], "expected_refusal": true}
   ]
 }

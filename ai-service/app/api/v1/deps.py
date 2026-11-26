@@ -14,6 +14,7 @@ from ...services.ingestion_service import IngestionService
 from ...services.ollama_client import EmbeddingProvider, OllamaClient, get_embedder, get_ollama_client
 from ...services.rag_service import RagService
 from ...services.retrieval_service import RetrievalService
+from ...services.storage_service import StorageService
 from ...services.vision_service import VisionService
 from ...tools.registry import ToolRegistry, get_tool_registry
 
@@ -90,6 +91,10 @@ def get_explanation_service(
 
 def get_vision(settings: Settings = Depends(get_settings)) -> VisionService:
     return VisionService(settings)
+
+
+def get_storage(settings: Settings = Depends(get_settings)) -> StorageService:
+    return StorageService(settings)
 
 
 __all__ = ["AuthContext", "get_auth_context"]
