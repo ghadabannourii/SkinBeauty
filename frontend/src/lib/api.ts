@@ -48,6 +48,8 @@ export interface AlerteConflit {
   dateCreation: string;
   /** Ancien alias rencontré dans les fixtures historiques — toléré à l'affichage. */
   dateAlerte?: string;
+  /** Suivi de lecture persisté par profil-ms. */
+  lu?: boolean;
 }
 
 /**
@@ -285,6 +287,12 @@ export const alerteApi = {
 
   getByUtilisateur: (userId: number) =>
     apiFetch<AlerteConflit[]>(`${PROFIL_BASE}/alertes/utilisateur/${userId}`),
+
+  /** L'identité reste dans le JWT : aucun userId n'est envoyé au serveur. */
+  markAsRead: (id: number) =>
+    apiFetch<AlerteConflit>(`/api/v1/alertes/${id}/read`, { method: "PATCH" }),
+
+  markAllAsRead: () => apiFetch<number>(`/api/v1/alertes/read-all`, { method: "PATCH" }),
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════

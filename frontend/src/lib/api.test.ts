@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccessToken } from "./keycloak";
-import { aiApi, configApi, formatAlerteDate, meApi, routineApi, utilisateurApi } from "./api";
+import {
+  aiApi,
+  alerteApi,
+  configApi,
+  formatAlerteDate,
+  meApi,
+  routineApi,
+  utilisateurApi,
+} from "./api";
 
 vi.mock("./keycloak", () => ({
   getAccessToken: vi.fn(),
@@ -214,5 +222,28 @@ describe("couche API — transport et identité", () => {
       new Date(raw).toLocaleString("fr-FR"),
     );
     expect(formatAlerteDate({ dateCreation: "", dateAlerte: "pas-une-date" })).toBe("—");
+  });
+
+  it("marque une alerte comme lue sans envoyer de userId", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 4, lu: true }), { status: 200 }));
+
+    const alerte = await alerteApi.markAsRead(4);
+
+    expect(alerte.lu).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/alertes/4/read");
+    expect(init.method).toBe("PATCH");
+    expect(init.body).toBeUndefined();
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
+  });
+
+  it("marque toutes les alertes du propriétaire comme lues", async () => {
+    fetchMock.mockResolvedValue(new Response("3", { status: 200 }));
+
+    await expect(alerteApi.markAllAsRead()).resolves.toBe(3);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/alertes/read-all");
+    expect(init.method).toBe("PATCH");
   });
 });

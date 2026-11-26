@@ -12,6 +12,7 @@ import {
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { analyseApi } from "@/lib/api";
+import { buildAnalysisChartData } from "@/lib/analysis-chart";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PlusCircle, Loader2, AlertTriangle, Trash2, Edit } from "lucide-react";
@@ -95,16 +96,8 @@ function Analysis() {
     onError: (err: Error) => toast.error(`Erreur : ${err.message}`),
   });
 
-  // Données pour le graphique
-  const chartData = [...analyses]
-    .reverse()
-    .slice(-7)
-    .map((a, i) => ({
-      day: `J${i + 1}`,
-      score: a.score,
-      agePeau: a.agePeau,
-      ageReel: a.ageReel,
-    }));
+  // Données pour le graphique : dates réelles issues de profil-ms.
+  const chartData = buildAnalysisChartData(analyses);
 
   const latestScore = analyses[0]?.score ?? 0;
 

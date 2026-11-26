@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { Droplet, Heart, Sparkles, Bell, Sun, AlertTriangle, Loader2 } from "lucide-react";
 import { AppShell } from "@/components/skin-beauty/AppShell";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { alerteApi, formatAlerteDate } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -55,6 +55,26 @@ function Notifications() {
 
   const alertes = isAdmin && selectedUserId === "all" ? toutes : alertesUser;
   const isLoading = loadingAll || loadingUser;
+  const queryClient = useQueryClient();
+
+  // La vue agrégée admin n'autorise pas d'écriture sur les alertes d'autrui :
+  // les actions de lecture ne sont proposées que sur la vue du propriétaire.
+  const canMarkRead = typeof selectedUserId === "number";
+
+  const invalidateAlertes = () => {
+    void queryClient.invalidateQueries({ queryKey: ["alertes", selectedUserId] });
+    void queryClient.invalidateQueries({ queryKey: ["alertes-all"] });
+  };
+
+  const markOne = useMutation({
+    mutationFn: (id: number) => alerteApi.markAsRead(id),
+    onSuccess: invalidateAlertes,
+  });
+
+  const markAll = useMutation({
+    mutationFn: () => alerteApi.markAllAsRead(),
+    onSuccess: invalidateAlertes,
+  });
 
   // Notifications statiques (rappels beauté)
   const staticNotes = [
@@ -139,7 +159,22 @@ function Notifications() {
               (RabbitMQ → profil-ms)
             </span>
           </div>
-          <div className="text-xs text-muted-foreground">{alertes.length} alerte(s)</div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">{alertes.length} alerte(s)</span>
+            {canMarkRead && alertes.length > 0 && (
+              <button
+                type="button"
+                disabled={markAll.isPending}
+                onClick={() => markAll.mutate()}
+                className="px-3 py-1.5 rounded-full text-xs font-medium border border-border text-muted-foreground hover:border-foreground/40 disabled:opacity-50"
+              >
+                {markAll.isPending ? "Enregistrement..." : "Tout marquer comme lu"}
+              </button>
+            )}
+            {(markOne.isError || markAll.isError) && (
+              <span className="text-xs text-red-500">La mise à jour a échoué.</span>
+            )}
+          </div>
         </div>
 
         {isLoading && (
@@ -159,10 +194,11 @@ function Notifications() {
                   <TableHead>Sévérité</TableHead>
                   <TableHead>Détails des conflits</TableHead>
                   <TableHead className="text-center">Date</TableHead>
+                  <TableHead className="text-center">Suivi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {alertes.map((a, i) => (
+                {alertes.map((a) => (
                   <TableRow key={a.id}>
                     <TableCell>
                       <span className="font-medium">Utilisateur #{a.utilisateurId}</span>
@@ -191,6 +227,22 @@ function Notifications() {
                     </TableCell>
                     <TableCell className="text-center text-xs text-muted-foreground">
                       {formatAlerteDate(a)}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {a.lu ? (
+                        <span className="text-xs text-muted-foreground">Lue</span>
+                      ) : canMarkRead ? (
+                        <button
+                          type="button"
+                          disabled={markOne.isPending}
+                          onClick={() => markOne.mutate(a.id)}
+                          className="px-2 py-1 rounded-full text-xs border border-border hover:border-foreground/40 disabled:opacity-50"
+                        >
+                          Marquer comme lue
+                        </button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
