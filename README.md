@@ -122,7 +122,7 @@ Les 5 specs Playwright sont écrites mais **non exécutées ici** (`NEEDS_VALIDA
 - [`docs/PROJECT_INVENTORY.md`](docs/PROJECT_INVENTORY.md) — inventaire du dépôt
 - [`docs/BACKEND_AUDIT.md`](docs/BACKEND_AUDIT.md) · [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md) · [`docs/AI_AUDIT.md`](docs/AI_AUDIT.md)
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) · [`docs/TEST_AUDIT.md`](docs/TEST_AUDIT.md) · [`docs/TEST_STRATEGY.md`](docs/TEST_STRATEGY.md)
-- [`docs/CDC_TRACEABILITY.md`](docs/CDC_TRACEABILITY.md) · [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
+- [`docs/CDC_TRACEABILITY.md`](docs/CDC_TRACEABILITY.md) · [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) · [`docs/FOLLOWUP_AUDIT.md`](docs/FOLLOWUP_AUDIT.md)
 - [`docs/architecture/TARGET_ARCHITECTURE.md`](docs/architecture/TARGET_ARCHITECTURE.md) · [`docs/architecture/API_CONTRACTS.md`](docs/architecture/API_CONTRACTS.md)
 - [`ai-service/README.md`](ai-service/README.md) — contrat et limites du service IA
 
