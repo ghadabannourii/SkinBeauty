@@ -14,6 +14,8 @@ import { getAccessToken } from "./keycloak";
 // Si vide → on utilise des chemins relatifs (proxy Vite en dev)
 const PROFIL_BASE = import.meta.env.VITE_PROFIL_API_URL ?? "";
 const ROUTINE_BASE = import.meta.env.VITE_ROUTINE_API_URL ?? "";
+// AI_BASE pointe sur la Gateway (proxy Vite `/api/v1/ai` en dev).
+const AI_BASE = import.meta.env.VITE_AI_API_URL ?? "";
 
 // ─── Types miroir des entités backend ────────────────────────────────────────
 
@@ -328,4 +330,98 @@ export const routineApi = {
 
 export const configApi = {
   getWelcome: () => apiFetchText(`${PROFIL_BASE}/welcome`),
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ASSISTANT IA (Gateway → ai-service) — miroir des DTO camelCase du backend
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface AiCitation {
+  sourceId: string;
+  title: string;
+  chunkId: string;
+  score: number;
+  extrait: string;
+}
+
+export interface AiMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  language: string;
+  createdAt: string;
+  citations: AiCitation[];
+  toolCalls: Array<{ name: string; decision: string; reason?: string; resultSummary?: string }>;
+}
+
+export interface AiConversation {
+  id: string;
+  title: string;
+  language: string;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string | null;
+  messageCount: number;
+  messages?: AiMessage[];
+}
+
+export interface AiConversationPage {
+  items: AiConversation[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  links: { self: string; next: string | null; prev: string | null };
+}
+
+export interface AiChatResponse {
+  conversationId: string;
+  messageId: string;
+  answer: string;
+  language: string;
+  status: "ANSWER" | "REFUSAL" | "REFERRAL" | "INSUFFICIENT_EVIDENCE";
+  citations: AiCitation[];
+  limitations: string[];
+  modelVersion: string;
+  degraded: boolean;
+  toolCalls: Array<{ name: string; decision: string }>;
+  devMode: boolean;
+  safetyReasons: string[];
+}
+
+export const aiApi = {
+  /** Le `sub` est déduit côté backend du JWT : aucun userId n'est transmis. */
+  chat: (payload: { conversationId?: string; message: string; language?: string }) =>
+    apiFetch<AiChatResponse>(`${AI_BASE}/api/v1/ai/chat`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listConversations: (archived = false, page = 1, pageSize = 20) =>
+    apiFetch<AiConversationPage>(
+      `${AI_BASE}/api/v1/ai/conversations?page=${page}&pageSize=${pageSize}&archived=${archived}`,
+    ),
+
+  createConversation: (payload: { title?: string; language?: string }) =>
+    apiFetch<AiConversation>(`${AI_BASE}/api/v1/ai/conversations`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getConversation: (id: string) =>
+    apiFetch<AiConversation>(`${AI_BASE}/api/v1/ai/conversations/${encodeURIComponent(id)}`),
+
+  setArchived: (id: string, archived: boolean) =>
+    apiFetch<AiConversation>(
+      `${AI_BASE}/api/v1/ai/conversations/${encodeURIComponent(id)}/archive`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ archived }),
+      },
+    ),
+
+  deleteConversation: (id: string) =>
+    apiFetch<void>(`${AI_BASE}/api/v1/ai/conversations/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 };

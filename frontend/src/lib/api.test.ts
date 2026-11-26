@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccessToken } from "./keycloak";
-import { configApi, formatAlerteDate, meApi, routineApi, utilisateurApi } from "./api";
+import { aiApi, configApi, formatAlerteDate, meApi, routineApi, utilisateurApi } from "./api";
 
 vi.mock("./keycloak", () => ({
   getAccessToken: vi.fn(),
@@ -95,6 +95,58 @@ describe("couche API — transport et identité", () => {
       completedStepOrders: [1, 2],
       totalSteps: 2,
     });
+  });
+
+  it("aiApi.chat passe par la Gateway et n'envoie aucun userId", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          conversationId: "conv-1",
+          messageId: "m-1",
+          answer: "...",
+          status: "ANSWER",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await aiApi.chat({ conversationId: "conv-1", message: "Question", language: "fr" });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/ai/chat");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      conversationId: "conv-1",
+      message: "Question",
+      language: "fr",
+    });
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
+  });
+
+  it("aiApi liste, archive et supprime via les contrats /api/v1/ai", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 200 }));
+
+    await aiApi.listConversations(true, 2, 10);
+
+    const [listUrl] = fetchMock.mock.calls[0] as [string];
+    expect(listUrl).toBe("/api/v1/ai/conversations?page=2&pageSize=10&archived=true");
+
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: "conv-1", archivedAt: "2026-11-26T00:00:00Z" }), {
+        status: 200,
+      }),
+    );
+    await aiApi.setArchived("conv/1", true);
+    const [archiveUrl, archiveInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(archiveUrl).toBe("/api/v1/ai/conversations/conv%2F1/archive");
+    expect(archiveInit.method).toBe("PATCH");
+    expect(JSON.parse(archiveInit.body as string)).toEqual({ archived: true });
+
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await aiApi.deleteConversation("conv-1");
+    const [deleteUrl, deleteInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(deleteUrl).toBe("/api/v1/ai/conversations/conv-1");
+    expect(deleteInit.method).toBe("DELETE");
   });
 
   it("formate la date d'alerte renvoyée par profil-ms (dateCreation)", () => {

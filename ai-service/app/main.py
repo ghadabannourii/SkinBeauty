@@ -11,6 +11,7 @@ from .api.v1.router import router as v1_router
 from .core.config import get_settings
 from .core.errors import register_exception_handlers
 from .core.middleware import install_middleware
+from .repositories.conversation_store import get_conversation_store
 from .repositories.vector_store import get_vector_store
 
 logger = logging.getLogger("ai.main")
@@ -20,7 +21,11 @@ logger = logging.getLogger("ai.main")
 async def lifespan(app: FastAPI):
     settings = get_settings()
     # Aucun appel bloquant à Ollama au démarrage : health est à la demande.
+    # Le store conversationnel est ouvert ici : un chemin non inscriptible
+    # (volume root-only, par exemple) fait échouer le démarrage au lieu de
+    # transformer la première requête en 500.
     get_vector_store(settings)
+    get_conversation_store()
     logger.info(
         "ai_service_demarre version=%s auth=%s ollama=%s chroma=%s",
         settings.AI_VERSION,

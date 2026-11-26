@@ -13,6 +13,10 @@ class CreateConversationRequest(CamelModel):
     language: Language | None = None
 
 
+class ArchiveConversationRequest(CamelModel):
+    archived: bool
+
+
 class MessageDto(CamelModel):
     id: str
     role: str

@@ -62,7 +62,7 @@ class GatewayApplicationTests {
     }
 
     @Test
-    @DisplayName("La passerelle route bien PROFIL-MS et ROUTINE-MS et valide le JWT")
+    @DisplayName("La passerelle route PROFIL-MS, ROUTINE-MS et ai-service, avec priorité sur /api/v1/ai/**")
     void contratDeConfigurationDeLaPasserelle() throws Exception {
         Properties props = new Properties();
         try (InputStream in = getClass().getResourceAsStream("/application.properties")) {
@@ -74,6 +74,13 @@ class GatewayApplicationTests {
         assertEquals("lb://ROUTINE-MS", props.getProperty("spring.cloud.gateway.routes[1].uri"));
         assertTrue(props.getProperty("spring.cloud.gateway.routes[0].predicates[0]")
                 .contains("/analyses/**"));
+        assertEquals("http://ai-service:8000", props.getProperty("spring.cloud.gateway.routes[2].uri"));
+        assertTrue(props.getProperty("spring.cloud.gateway.routes[2].predicates[0]")
+                .contains("/api/v1/ai/**"));
+        // Sans cet ordre, /api/v1/** de PROFIL-MS capturerait les appels IA.
+        assertEquals("0", props.getProperty("spring.cloud.gateway.routes[2].order"));
+        assertTrue(Integer.parseInt(props.getProperty("spring.cloud.gateway.routes[0].order"))
+                > Integer.parseInt(props.getProperty("spring.cloud.gateway.routes[2].order")));
         assertFalse(String.valueOf(props.get("spring.security.oauth2.resourceserver.jwt.jwk-set-uri"))
                 .isEmpty(), "Le JWK set URI doit être configuré (JWT vérifié, pas decoding naïf)");
         assertEquals("9999", props.getProperty("server.port"));

@@ -1,6 +1,7 @@
 # Rapport d'évaluation — Service IA SkinBeauty
 
 > **Date** : 2026-11-19 · **Périmètre** : `ai-service/` (phases 3–6 du roadmap), service FastAPI autonome.
+> **Mise à jour phase 10 (2026-11-26)** : 160 tests Pytest, 11 handlers `/api/v1/ai/**`, conversations persistées en SQLite et chatbot branché via la Gateway. Les métriques RAG et l'absence d'appel Ollama/Chroma réel restent inchangées. Preuves : `docs/implementation/PHASE_10_REPORT.md`.
 > **Règle appliquée** : aucun résultat n'est revendiqué sans commande exécutée. Les métriques RAG sont publiées avec leur protocole et leurs limites ; aucune cible n'est déclarée atteinte sans jeu de test adapté.
 
 ---
@@ -9,8 +10,8 @@
 
 | Élément | Résultat vérifié | Verdict |
 |---|---|---|
-| Suite de tests `pytest` | **151 passed**, 0 failed, 0 skipped, 1,1 s | ✅ |
-| Endpoints `/api/v1/ai/**` | 8 routes (health, metrics, chat, conversations ×4, ingest, explain, vision) | ✅ implémentés |
+| Suite de tests `pytest` | **151 passed** historiquement ; **160 passed** après phase 10 | ✅ |
+| Endpoints `/api/v1/ai/**` | 9 handlers historiques ; **11 après phase 10** (ajout de `PATCH /conversations/{id}/archive`) | ✅ implémentés |
 | Identité / IDOR | `sub` uniquement ; 10 tests dédiés | ✅ |
 | Refus de diagnostic / prescription FR·EN·AR | 12 tests dédiés | ✅ |
 | Prompt injection (FR/EN/AR + RAG + outils) | 7 tests dédiés | ✅ |
@@ -128,7 +129,7 @@ Script : `python scripts/evaluate_rag.py` (corrigé pour être exécutable tel q
 
 | Limite | Impact | Traitement recommandé |
 |---|---|---|
-| Conversations **en mémoire** (mono-process, perdues au redémarrage) | Persistance de mémoire absente | Table SQL `conversations/messages` indexée par `sub`, politique de rétention |
+| Conversations **persistées en SQLite** (mono-instance), vector store RAG encore mémoire | Pas de partage entre réplicas, ni rétention/audit | Base partagée pour multi-réplicas, politique de rétention, Chroma réel |
 | Ingest `202` synchrone avec job store local | Pas de vraie file distribuée | Job Celery/RabbitMQ + suivi persistent |
 | Embeddings lexicaux de repli | Qualité RAG non mesurée | Recalibrer avec `nomic-embed-text`, jeu doré ≥ 50 cas |
 | ChromaDB embarqué (`PersistentClient`), non testé contre un serveur | Pas d'adaptateur réseau | Ajouter `HttpClient` si mutualisation nécessaire |

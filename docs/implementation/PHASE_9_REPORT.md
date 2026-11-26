@@ -138,7 +138,7 @@ MySQL  profil_db.utilisateurs :
 | QA-03 | Le rafraîchissement du dashboard après liaison JIT est couvert par un test Vitest ; la revalidation navigateur complète n'a pas pu être rejouée avec un second compte (session SSO Keycloak persistante). Le `201` et la ligne MySQL restent vérifiés. | Ouvert (faible) |
 | CFG-01 | Les réglages live du realm ont été appliqués via Admin API. Le JSON d'import est à jour, mais Keycloak ne réimporte pas un realm déjà présent : prévoir une procédure d'apply/idempotente pour un environnement vierge. | Ouvert |
 | AI-01/AI-02 | Aucun appel Ollama/Chroma réel, jeu doré RAG de 8 cas. | Inchangé |
-| AI-03 | Conversations IA en mémoire. | Inchangé |
+| AI-03 | Conversations IA en mémoire à l'issue de la phase 9. | **Partiellement levé en phase 10** : SQLite persisté par `sub`, archivage et cascade ; mono-instance/rétention/audit restants (`PHASE_10_REPORT.md`) |
 | OPS-01/OPS-02 | Pas de rejeu DLQ, 2 cibles Prometheus mortes, 0 dashboard. | Inchangé |
 | QA-01/QA-02 | Pas de Playwright ni Testcontainers. | Inchangé |
 

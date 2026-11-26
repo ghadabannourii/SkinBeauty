@@ -30,7 +30,9 @@ def reset_state():
     """Isolation stricte entre tests : aucun état applicatif résiduel."""
     app.dependency_overrides.clear()
     reset_vector_store()
-    reset_conversation_store()
+    # Persistance réelle en production, isolation totale en tests : chaque cas
+    # repart d'une base SQLite vierge (aucune écriture dans le dépôt).
+    reset_conversation_store(":memory:")
     reset_ollama_client()
     reset_tool_registry()
     get_metrics().reset()

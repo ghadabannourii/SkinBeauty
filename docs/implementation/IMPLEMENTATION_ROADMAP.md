@@ -39,10 +39,12 @@ Chaque phase se termine par un rapport contenant **obligatoirement** les 7 rubri
 | 2 | Backend métier (profil-ms + routine-ms + RabbitMQ) | 1 | **DONE** | `docs/implementation/PHASE_2_REPORT.md` |
 | 3 | Service FastAPI + Ollama | 1, 2 (contrats) | **PARTIAL** — FastAPI/exceptions/tests DONE ; aucun appel Ollama réel | `docs/AI_EVALUATION_REPORT.md` |
 | 4 | Pipeline RAG | 3 | **PARTIAL** — ingestion/retrieval/citations testés ; P@5 0,500 et refus 0,000 sur 8 cas, cibles non validées | `docs/AI_EVALUATION_REPORT.md` |
-| 5 | Assistant AI + tool calling + mémoire | 3, 4 | **PARTIAL** — 7 outils read-only, 151 tests ; mémoire en mémoire, pas de confirmation UI | `docs/AI_EVALUATION_REPORT.md` |
+| 5 | Assistant AI + tool calling + mémoire | 3, 4 | **PARTIAL** — 7 outils read-only, 160 tests ; mémoire SQLite persistée (mono-instance), UI branchée en phase 10 | `docs/AI_EVALUATION_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md` |
 | 6 | Computer Vision | 3 | **PARTIAL** — `QUALITY_ONLY` sans diagnostic ; aucun modèle audité | `docs/AI_EVALUATION_REPORT.md` |
-| 7 | Frontend complet | 1, 2, 3, 5, 6 | **PARTIAL** — auth/ownership/UI de données réelles OK ; chatbot non câblé, ROPC/PAS de PKCE, 0 E2E | `docs/FINAL_IMPLEMENTATION_REPORT.md` |
-| 8 | DevOps, monitoring, documentation finale | Toutes | **PARTIAL** — `ci.yml` exécuté sur GitHub (run `44638826563` : **9/9 jobs verts**, 0 vulnérabilité) + profil Compose IA + docs finales ; monitoring incomplet (OPS-02) | `docs/FINAL_IMPLEMENTATION_REPORT.md`, `docs/TEST_REPORT.md` §2.6 |
+| 7 | Frontend complet | 1, 2, 3, 5, 6 | **PARTIAL** — auth/ownership/UI de données réelles OK, PKCE vérifié, chatbot `/chat` branché ; BFF et Playwright absents | `docs/FINAL_IMPLEMENTATION_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md` |
+| 8 | DevOps, monitoring, documentation finale | Toutes | **PARTIAL** — `ci.yml` exécuté sur GitHub (run `44638826563` : **9/9 jobs verts**, 0 vulnérabilité) + profil Compose IA désormais démarrable + docs finales ; monitoring incomplet (OPS-02) | `docs/FINAL_IMPLEMENTATION_REPORT.md`, `docs/TEST_REPORT.md` §6 |
+| 9 | Durcissement E2E full-stack | 7, 8 | **DONE pour le périmètre visé** — inscription PKCE réelle, issuer allowlist, ordre/progression persistés, CORS | `docs/implementation/PHASE_9_REPORT.md` |
+| 10 | Chatbot persistant + route IA Gateway | 5, 9 | **DONE pour le périmètre visé** — SQLite par `sub`, archive/cascade, route `order=0`, UI `/chat`, redémarrage vérifié ; Ollama/RAG réels restants | `docs/implementation/PHASE_10_REPORT.md` |
 
 ---
 

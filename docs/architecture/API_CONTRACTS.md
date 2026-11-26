@@ -430,6 +430,7 @@ Le service `routine-ms` expose historiquement ses routes sous la base `/routines
 | GET | `/api/v1/ai/conversations` | soi (`sub`) | pagination + `archived` | `Page<ConversationDto>` | 401, 403 |
 | POST | `/api/v1/ai/conversations` | soi | `{"title?","language?"}` | **201** `ConversationDto` | 400, 401, 403 |
 | GET | `/api/v1/ai/conversations/{conversationId}` | propriétaire | — | `ConversationDto {messages[]}` | 401, 403, 404 |
+| PATCH | `/api/v1/ai/conversations/{conversationId}/archive` | propriétaire | `{"archived": true\|false}` | `ConversationDto` (`archivedAt` renseigné/vidé) | 400, 401, 403, 404 |
 | DELETE | `/api/v1/ai/conversations/{conversationId}` | propriétaire | — | 204 | 401, 403, 404 |
 | GET | `/api/v1/ai/knowledge/sources` | admin/technique | pagination | `Page<KnowledgeSourceDto>` | 401, 403 |
 | POST | `/api/v1/ai/knowledge/ingest` | admin | `multipart/form-data` + métadonnées obligatoires | **202** `{jobId, status}` | 400, 401, 403, 415, 422 |
@@ -438,6 +439,8 @@ Le service `routine-ms` expose historiquement ses routes sous la base `/routines
 | POST | `/api/v1/ai/vision/analyze` *(extension cohérente avec `TARGET_ARCHITECTURE.md` §3.5)* | propriétaire, consentement image requis | `multipart/form-data` (1–5 images) | `VisionAnalysisDto` (qualité d'image uniquement tant qu'aucun modèle n'est audité) | 400, 401, 403, 415, 422, 503 |
 
 `ChatResponseDto` proposé : `{ conversationId, messageId, answer, language, citations:[{source_id,title,chunk_id,score,extrait}], limitations[], modelVersion, degraded, toolCalls:[{name,decision}] }`. La mention « ceci ne remplace pas un dermatologue » est ajoutée par le filtre de sortie, jamais par le seul prompt.
+
+> **Implémentation phase 10** : ces routes sont effectivement exposées par `ai-service` **derrière la Gateway** (`spring.cloud.gateway.routes[2]`, `Path=/api/v1/ai/**`, `order=0` pour battre le `/api/v1/**` générique de profil-ms). La Gateway vérifie le JWT puis `ai-service` le revérifie (JWKS + liste fermée d'issuers) ; l'identité est toujours le `sub`, jamais un `userId` de requête. Le frontend consomme `/api/v1/ai/**` via le proxy Vite (`AI_API_TARGET=http://localhost:9999`). Les conversations sont persistées en SQLite (`AI_CONVERSATIONS_DB`), avec `archived` en filtre de liste et suppression en cascade des messages. Le chatbot UI est en `/chat`, protégé par `RequireAuth`. Preuves : `docs/implementation/PHASE_10_REPORT.md`.
 
 ### 8.6 Abonnement / entitlements (`profil-ms` + module paiement)
 
@@ -524,6 +527,8 @@ Règles proposées : `messageId` UUID unique ; `correlationId` propagé depuis l
 | Sécurité JWT | Gateway contournée ; CORS `*` ; ROPC | PKCE/BFF, ownership backend, `sub` | **BROKEN** → **PROPOSED** |
 
 Ordre de migration recommandé : (1) corriger les défauts P0/P1 et committer les correctifs non versionnés ; (2) ajouter les routes `/api/v1` **en parallèle** des routes existantes ; (3) basculer le frontend sur la Gateway ; (4) retirer les anciennes routes après vérification des tests de contrat. Aucune suppression de route existante ne doit précéder l'étape 3.
+
+> **État phase 10** : le tableau ci-dessus décrit l'état historique au 2026-11-19. Depuis, `/api/v1/ai/**` est **implémenté** (route Gateway dédiée + chatbot UI branché) et les conversations sont persistées ; les proxys Vite directs pour profil-ms/routine-ms subsistent et restent un risque documenté (SEC-04).
 
 ---
 
