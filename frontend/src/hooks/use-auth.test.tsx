@@ -3,10 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuth } from "./use-auth";
 import { meApi } from "@/lib/api";
 
+const mocks = vi.hoisted(() => ({
+  restoreSessionFromBff: vi.fn(async () => true),
+}));
+
 vi.mock("@/lib/keycloak", () => ({
   isAuthenticated: vi.fn(() => true),
   getUserRoles: vi.fn(() => ["user"]),
   logout: vi.fn(async () => {}),
+  restoreSessionFromBff: mocks.restoreSessionFromBff,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -24,6 +29,8 @@ describe("useAuth — identité dérivée du sub", () => {
   beforeEach(() => {
     getProfile.mockReset();
     createOrLink.mockReset();
+    mocks.restoreSessionFromBff.mockReset();
+    mocks.restoreSessionFromBff.mockResolvedValue(true);
   });
 
   it("résout l'utilisateur via /me/profile, sans deviner son identité par email", async () => {
@@ -85,5 +92,18 @@ describe("useAuth — identité dérivée du sub", () => {
     await waitFor(() => expect(dashboard.result.current.currentUser?.id).toBe(15));
     await waitFor(() => expect(dashboard.result.current.needsOnboarding).toBe(false));
     expect(getProfile.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("restaure la session BFF au montage quand VITE_BFF_URL est défini", async () => {
+    vi.stubEnv("VITE_BFF_URL", "http://bff.test");
+    try {
+      const { result } = renderHook(() => useAuth());
+
+      await waitFor(() => expect(mocks.restoreSessionFromBff).toHaveBeenCalled());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.isLoggedIn).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

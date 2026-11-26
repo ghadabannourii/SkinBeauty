@@ -4,6 +4,16 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
+
+# Flags Vite injectés au BUILD (Vite ne lit pas les variables au runtime).
+# Tous ont une valeur par défaut conservant le comportement historique.
+ARG VITE_BFF_URL=""
+ARG VITE_BILLING_PROVIDER="sandbox"
+ARG VITE_GOOGLE_SSO_ENABLED="false"
+ENV VITE_BFF_URL=$VITE_BFF_URL
+ENV VITE_BILLING_PROVIDER=$VITE_BILLING_PROVIDER
+ENV VITE_GOOGLE_SSO_ENABLED=$VITE_GOOGLE_SSO_ENABLED
+
 RUN npm run build
 
 # ---- Runtime stage ----

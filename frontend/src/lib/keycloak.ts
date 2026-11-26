@@ -21,6 +21,21 @@ export const AUTH_CALLBACK_PATH = "/auth-callback";
 const PKCE_STORAGE_KEY = "skinbeauty.pkce";
 const PKCE_MAX_AGE_MS = 10 * 60 * 1000;
 
+/**
+ * BFF optionnel, désactivé par défaut : `VITE_BFF_URL` vide = comportement
+ * historique strictement inchangé (PKCE direct + tokens en mémoire).
+ * Quand il est défini, les tokens sont aussi remis à un BFF qui stocke le
+ * refresh token dans un cookie HttpOnly, ce qui survit à un rechargement F5.
+ * Lecture différée pour rester testable avec `vi.stubEnv`.
+ */
+function bffUrl(): string {
+  return (import.meta.env.VITE_BFF_URL ?? "").replace(/\/+$/, "");
+}
+
+export function isBffEnabled(): boolean {
+  return bffUrl().length > 0;
+}
+
 // ─── Token store en mémoire (plus sûr que localStorage) ──────────────────────
 
 let _accessToken: string | null = null;
@@ -154,6 +169,78 @@ function storeTokens(tokens: KeycloakTokens): void {
   _tokenExpiry = Date.now() + tokens.expires_in * 1000 - 10000; // -10s marge
 }
 
+function clearTokens(): void {
+  _accessToken = null;
+  _refreshToken = null;
+  _tokenExpiry = 0;
+}
+
+/** Transmet les tokens au BFF juste après l'échange PKCE (si flag actif). */
+async function pushTokensToBff(tokens: KeycloakTokens): Promise<void> {
+  const url = bffUrl();
+  if (!url) return;
+  const response = await fetch(`${url}/auth/session`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token,
+      expiresAt: _tokenExpiry,
+    }),
+  }).catch(() => null);
+  if (!response?.ok) {
+    throw new Error("Impossible d'ouvrir la session sécurisée");
+  }
+}
+
+interface BffSessionResponse {
+  authenticated: boolean;
+  accessToken?: unknown;
+  expiresAt?: unknown;
+}
+
+let _bffRestoreInFlight: Promise<boolean> | null = null;
+
+/**
+ * Restaure les tokens depuis le cookie BFF (après F5 ou appel API anticipé).
+ * Le refresh token reste côté BFF : aucune copie n'est faite dans le JS.
+ * Plusieurs composants peuvent monter en même temps : une seule requête.
+ */
+export function restoreSessionFromBff(): Promise<boolean> {
+  const url = bffUrl();
+  if (!url) return Promise.resolve(false);
+  if (_bffRestoreInFlight) return _bffRestoreInFlight;
+
+  _bffRestoreInFlight = (async (): Promise<boolean> => {
+    try {
+      const response = await fetch(`${url}/auth/session`, { credentials: "include" });
+      if (!response.ok) return false;
+      const data = (await response.json()) as BffSessionResponse;
+      if (
+        !data.authenticated ||
+        typeof data.accessToken !== "string" ||
+        data.accessToken.trim() === ""
+      ) {
+        clearTokens();
+        return false;
+      }
+      // Token réel renvoyé par le BFF (éventuellement rafraîchi) : rien n'est inventé.
+      _accessToken = data.accessToken;
+      _refreshToken = null;
+      _tokenExpiry =
+        typeof data.expiresAt === "number" && Number.isFinite(data.expiresAt) ? data.expiresAt : 0;
+      return true;
+    } catch {
+      // Panne réseau : on ne détruit pas un token mémoire encore valide.
+      return false;
+    }
+  })().finally(() => {
+    _bffRestoreInFlight = null;
+  });
+  return _bffRestoreInFlight;
+}
+
 /** Échange le code d'autorisation contre des tokens ; le verifier prouve PKCE. */
 export async function completeAuthorizationFlow(
   code: string,
@@ -192,6 +279,7 @@ export async function completeAuthorizationFlow(
   }
   const tokens = (await res.json()) as KeycloakTokens;
   storeTokens(tokens);
+  await pushTokensToBff(tokens);
   return tokens;
 }
 
@@ -267,6 +355,13 @@ export async function refreshToken(): Promise<void> {
 
 /** Déconnexion — révocation du refresh token et nettoyage. */
 export async function logout(): Promise<void> {
+  const url = bffUrl();
+  if (url) {
+    // Le BFF révoque le refresh token contenu dans son cookie HttpOnly.
+    await fetch(`${url}/auth/logout`, { method: "POST", credentials: "include" }).catch(() => {});
+    clearTokens();
+    return;
+  }
   if (_refreshToken) {
     const params = new URLSearchParams({
       client_id: CLIENT_ID,
@@ -278,9 +373,7 @@ export async function logout(): Promise<void> {
       body: params.toString(),
     }).catch(() => {});
   }
-  _accessToken = null;
-  _refreshToken = null;
-  _tokenExpiry = 0;
+  clearTokens();
 }
 
 /**
@@ -288,11 +381,20 @@ export async function logout(): Promise<void> {
  * À injecter dans les headers Authorization: Bearer <token>
  */
 export async function getAccessToken(): Promise<string | null> {
-  if (!_accessToken) return null;
+  if (!_accessToken) {
+    // Après F5, le store mémoire est vide : le cookie BFF peut le restaurer.
+    if (!isBffEnabled() || !(await restoreSessionFromBff())) return null;
+    return _accessToken;
+  }
 
   // Si le token expire dans moins de 10s, on le rafraîchit
   if (Date.now() > _tokenExpiry) {
-    await refreshToken();
+    if (isBffEnabled()) {
+      // Le refresh silencieux est fait par le BFF, pas avec un secret client JS.
+      if (!(await restoreSessionFromBff())) return null;
+    } else {
+      await refreshToken();
+    }
   }
 
   return _accessToken;

@@ -22,6 +22,16 @@ import type { Utilisateur } from "@/lib/api";
  */
 export const PROFILE_LINKED_EVENT = "skinbeauty:profile-linked";
 
+/**
+ * Miroir du flag de keycloak.ts. Import dynamique volontaire : quand le flag
+ * est absent, aucun nouveau symbole de `@/lib/keycloak` n'est accédé (les
+ * tests historiques mockent ce module avec trois exports seulement).
+ */
+function bffConfigured(): boolean {
+  const url = import.meta.env.VITE_BFF_URL;
+  return typeof url === "string" && url.trim() !== "";
+}
+
 export interface AuthState {
   isLoggedIn: boolean;
   isAdmin: boolean;
@@ -46,6 +56,17 @@ export function useAuth(): AuthState {
   });
 
   const refresh = useCallback(async () => {
+    if (bffConfigured()) {
+      // Au montage (F5), le store mémoire est vide : le cookie BFF restaure
+      // le JWT réel avant toute lecture du profil.
+      try {
+        const { restoreSessionFromBff } = await import("@/lib/keycloak");
+        await restoreSessionFromBff();
+      } catch {
+        // BFF momentanément indisponible : on retombe sur le store mémoire.
+      }
+    }
+
     const loggedIn = isAuthenticated();
     if (!loggedIn) {
       setState((prev) => ({

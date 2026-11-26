@@ -1,0 +1,11 @@
+export declare const SESSION_COOKIE_NAME = "skinbeauty_bff_session";
+export declare const SESSION_TTL_SECONDS = 3600;
+export declare const DEFAULT_CLIENT_ID = "skinbeauty-frontend";
+export declare const DEFAULT_ISSUER = "http://localhost:8099/realms/SkinBeautyRealm";
+export declare const DEFAULT_GATEWAY_URL = "http://gateway:9999";
+export declare function getIssuer(): string;
+export declare function getClientId(): string;
+export declare function getGatewayUrl(): string;
+export declare function isProduction(): boolean;
+export declare function tokenEndpoint(): string;
+export declare function logoutEndpoint(): string;
