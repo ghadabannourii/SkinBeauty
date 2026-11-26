@@ -87,10 +87,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: "21"
+          # Aligné sur le `java.version` des POM et les images Docker Temurin 17.
+          java-version: "17"
           distribution: temurin
           cache: maven
 
@@ -164,7 +165,7 @@ jobs:
         run: python -m pytest -q
 
   # ────────────────────────────────────────────────────────────────
-  # 5. Docker — validation Compose + build de TOUTES les images (dont AI)
+  # 5. Docker — validation Compose (profil AI inclus) + build des images applicatives
   # ────────────────────────────────────────────────────────────────
   docker:
     name: Docker (compose config + builds)
@@ -178,6 +179,9 @@ jobs:
 
       - name: Validate docker-compose.yml
         run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Validate docker-compose.yml with AI profile
+        run: docker compose -f docker-compose.yml --profile ai config --quiet
 
       - name: Build ai-service image
         uses: docker/build-push-action@v6
