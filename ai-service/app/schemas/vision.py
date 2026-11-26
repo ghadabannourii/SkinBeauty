@@ -31,5 +31,8 @@ class VisionAnalysisResponse(CamelModel):
     limitations: list[str] = Field(default_factory=list)
     explanation: str
     recommendations: list[str] = Field(default_factory=list)
+    # La question est reçue pour la UX, jamais interprétée comme une image.
+    question_received: bool = False
+    question_status: Literal["NOT_INTERPRETED"] = "NOT_INTERPRETED"
     created_at: str
     dev_mode: bool = False

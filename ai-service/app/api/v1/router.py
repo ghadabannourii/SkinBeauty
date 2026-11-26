@@ -277,6 +277,7 @@ async def analyze_vision(
     image_consent: bool = Form(False, alias="imageConsent"),
     language: Language = Form("fr"),
     analysis_id: str | None = Form(None, alias="analysisId"),
+    question: str | None = Form(None),
     ctx: AuthContext = Depends(get_auth_context),
     service: VisionService = Depends(get_vision),
 ) -> VisionAnalysisResponse:
@@ -287,4 +288,5 @@ async def analyze_vision(
         language=language,
         dev_mode=ctx.dev_mode,
         analysis_id=analysis_id,
+        question=question,
     )

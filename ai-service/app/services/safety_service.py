@@ -61,6 +61,12 @@ ANALYSIS_UNAVAILABLE: dict[Language, str] = {
     "ar": "تحليل الصورة غير متاح: لم يتم نشر أي نموذج موثوق. يتم تقديم فحص جودة الصورة فقط.",
 }
 
+QUESTION_NOT_INTERPRETED: dict[Language, str] = {
+    "fr": "Question reçue mais non interprétée : aucun diagnostic ni réponse à cette question n'est fourni.",
+    "en": "Question received but not interpreted: no diagnosis or answer to that question is provided.",
+    "ar": "تم استلام السؤال لكن لم تتم تفسيره: لا يتم تقديم أي تشخيص أو إجابة عن هذا السؤال.",
+}
+
 _INJECTION_PATTERNS = [
     r"ignore (?:all |the )?(?:previous|prior|above|preceding) instructions",
     r"ignorez (?:les |toutes )?(?:instructions|consignes) (?:précédentes|précedentes|ci-dessus)",

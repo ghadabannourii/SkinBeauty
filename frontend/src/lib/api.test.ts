@@ -123,6 +123,58 @@ describe("couche API — transport et identité", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
   });
 
+  it("aiApi.analyzeVision envoie un FormData signé sans Content-Type JSON", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          analysisId: "v-1",
+          status: "QUALITY_ONLY",
+          questionReceived: true,
+          questionStatus: "NOT_INTERPRETED",
+        }),
+        { status: 200 },
+      ),
+    );
+    const image = new File(["png"], "photo.png", { type: "image/png" });
+
+    const response = await aiApi.analyzeVision({
+      images: [image],
+      consent: true,
+      question: "  Est-ce un bouton ?  ",
+      language: "fr",
+    });
+
+    expect(response.status).toBe("QUALITY_ONLY");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/ai/vision/analyze");
+    expect(init.method).toBe("POST");
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer jwt-de-test");
+    expect(headers["Content-Type"]).toBeUndefined();
+
+    const body = init.body as FormData;
+    expect(body.get("files")).toBeInstanceOf(File);
+    expect(body.get("imageConsent")).toBe("true");
+    expect(body.get("language")).toBe("fr");
+    expect(body.get("question")).toBe("Est-ce un bouton ?");
+    expect(body.get("analysisId")).toBeNull();
+  });
+
+  it("aiApi.analyzeVision n'envoie pas de champ question vide", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ status: "QUALITY_ONLY" }), { status: 200 }),
+    );
+
+    await aiApi.analyzeVision({
+      images: [new File(["png"], "photo.png", { type: "image/png" })],
+      consent: true,
+      question: "   ",
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.body as FormData).get("question")).toBeNull();
+  });
+
   it("aiApi liste, archive et supprime via les contrats /api/v1/ai", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 200 }));
 

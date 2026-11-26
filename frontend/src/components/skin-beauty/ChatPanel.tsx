@@ -6,13 +6,28 @@
  * et citations) sont celles renvoyées par le backend. Le chargement d'une
  * conversation relit les messages persistés, pas un état local inventé.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Archive, Loader2, Plus, Send, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Archive,
+  Image as ImageIcon,
+  Loader2,
+  Plus,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
-import { aiApi, type AiCitation, type AiConversation } from "@/lib/api";
+import {
+  aiApi,
+  type AiCitation,
+  type AiConversation,
+  type AiVisionResponse,
+  type AnalyzeVisionInput,
+} from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { AiMarkdown } from "./AiMarkdown";
 
 interface DisplayMessage {
   id: string;
@@ -20,6 +35,7 @@ interface DisplayMessage {
   content: string;
   status?: string;
   citations?: AiCitation[];
+  vision?: AiVisionResponse;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -27,7 +43,60 @@ const STATUS_LABEL: Record<string, string> = {
   REFUSAL: "Refus de sécurité",
   REFERRAL: "Orientation vers un professionnel",
   INSUFFICIENT_EVIDENCE: "Preuves insuffisantes",
+  QUALITY_ONLY: "Contrôle qualité image",
 };
+
+const MAX_VISION_FILES = 5;
+const MAX_VISION_BYTES = 5_000_000;
+const VISION_TYPES = ["image/png", "image/jpeg"];
+
+function visionSelectionError(files: File[]): string | null {
+  if (files.length === 0) return "Sélectionnez au moins une image.";
+  if (files.length > MAX_VISION_FILES) return "5 images maximum.";
+  if (files.some((file) => !VISION_TYPES.includes(file.type))) {
+    return "Seuls les PNG et JPEG sont acceptés.";
+  }
+  if (files.some((file) => file.size > MAX_VISION_BYTES)) {
+    return "Chaque image doit faire moins de 5 Mo.";
+  }
+  return null;
+}
+
+/** Contenu construit uniquement à partir du DTO renvoyé par ai-service. */
+function visionMessageContent(response: AiVisionResponse): string {
+  const lines = [
+    response.explanation,
+    `Qualité de l'image : ${response.imageQuality.status}.`,
+    ...response.imageQuality.warnings.map((warning) => `Avertissement : ${warning}`),
+    ...response.limitations.map((limitation) => `Limite : ${limitation}`),
+    ...response.recommendations.map((recommendation) => `Recommandation : ${recommendation}`),
+  ];
+  return lines.join("\n\n");
+}
+
+function VisionDetails({ result }: { result: AiVisionResponse }) {
+  return (
+    <div className="mt-3 space-y-2 border-t border-border/50 pt-2 text-xs">
+      <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+        Qualité {result.imageQuality.status} · analyse {result.analysisId}
+      </p>
+      <ul className="space-y-1">
+        {result.imageQuality.checks.map((check) => (
+          <li key={check.name}>
+            {check.name} :{" "}
+            {check.passed === null ? "non mesuré" : check.passed ? "OK" : "à corriger"} —{" "}
+            {check.detail}
+          </li>
+        ))}
+      </ul>
+      {result.questionReceived && (
+        <p className="font-mono text-[10px] uppercase tracking-widest text-rose">
+          Question non interprétée ({result.questionStatus})
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function ChatPanel() {
   const queryClient = useQueryClient();
@@ -35,6 +104,28 @@ export function ChatPanel() {
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [input, setInput] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [visionFiles, setVisionFiles] = useState<File[]>([]);
+  const [visionQuestion, setVisionQuestion] = useState("");
+  const [visionConsent, setVisionConsent] = useState(false);
+  const [visionError, setVisionError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Array<{ name: string; url: string | null }>>([]);
+
+  useEffect(() => {
+    const canPreview =
+      typeof URL.createObjectURL === "function" && typeof URL.revokeObjectURL === "function";
+    const created = visionFiles.map((file) => ({
+      name: file.name,
+      url: canPreview ? URL.createObjectURL(file) : null,
+    }));
+    setPreviews(created);
+    return () => {
+      if (canPreview) {
+        created.forEach(({ url }) => {
+          if (url) URL.revokeObjectURL(url);
+        });
+      }
+    };
+  }, [visionFiles]);
 
   const conversations = useQuery({
     queryKey: ["ai-conversations", showArchived],
@@ -68,6 +159,34 @@ export function ChatPanel() {
       refreshConversations();
     },
     onError: (error: Error) => toast.error(`Erreur : ${error.message}`),
+  });
+
+  const vision = useMutation({
+    mutationFn: (payload: AnalyzeVisionInput) => aiApi.analyzeVision(payload),
+    onSuccess: (response) => {
+      setMessages((current) => [
+        ...current,
+        {
+          id: `vision-user-${Date.now()}`,
+          role: "user",
+          content: response.questionReceived
+            ? "Images transmises pour contrôle qualité (question non interprétée)."
+            : "Images transmises pour contrôle qualité.",
+        },
+        {
+          id: response.analysisId,
+          role: "assistant",
+          content: visionMessageContent(response),
+          status: response.status,
+          vision: response,
+        },
+      ]);
+      setVisionError(null);
+      setVisionFiles([]);
+      setVisionQuestion("");
+      setVisionConsent(false);
+    },
+    onError: (error: Error) => setVisionError(error.message),
   });
 
   const openConversation = useMutation({
@@ -125,10 +244,35 @@ export function ChatPanel() {
     chat.mutate(text);
   };
 
+  const handleVisionSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (vision.isPending) return;
+    const selectionError = visionSelectionError(visionFiles);
+    if (selectionError) {
+      setVisionError(selectionError);
+      return;
+    }
+    if (!visionConsent) {
+      setVisionError("Consentement image explicite requis.");
+      return;
+    }
+    setVisionError(null);
+    vision.mutate({
+      images: visionFiles,
+      consent: visionConsent,
+      question: visionQuestion,
+      language: "fr",
+    });
+  };
+
   const startNew = () => {
     setConversationId(null);
     setMessages([]);
     setInput("");
+    setVisionFiles([]);
+    setVisionQuestion("");
+    setVisionConsent(false);
+    setVisionError(null);
   };
 
   const toggleArchive = (conversation: AiConversation) => {
@@ -232,7 +376,11 @@ export function ChatPanel() {
                   ? "Vous"
                   : (STATUS_LABEL[message.status ?? ""] ?? "Assistant")}
               </p>
-              <p className="whitespace-pre-wrap">{message.content}</p>
+              <AiMarkdown
+                content={message.content}
+                className="[&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5"
+              />
+              {message.vision && <VisionDetails result={message.vision} />}
               {message.citations && message.citations.length > 0 && (
                 <ul className="mt-2 space-y-1 border-t border-border/50 pt-2 text-xs text-muted-foreground">
                   {message.citations.map((citation) => (
@@ -247,6 +395,11 @@ export function ChatPanel() {
           {chat.isPending && (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Réponse en cours…
+            </p>
+          )}
+          {vision.isPending && (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" /> Contrôle qualité en cours…
             </p>
           )}
         </div>
@@ -272,6 +425,86 @@ export function ChatPanel() {
             Envoyer
           </Button>
         </form>
+
+        <form
+          onSubmit={handleVisionSubmit}
+          aria-label="Contrôle qualité d'image"
+          className="mt-5 space-y-3 border-t border-border/60 pt-5"
+        >
+          <div className="flex items-center gap-2">
+            <ImageIcon className="size-4 text-rose" />
+            <h3 className="font-serif text-lg">Contrôle qualité d’image</h3>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            PNG ou JPEG, 5 images maximum. Seule la qualité est vérifiée : aucun diagnostic, score
+            ou âge de peau n’est produit.
+          </p>
+          <input
+            type="file"
+            accept="image/png,image/jpeg"
+            multiple
+            aria-label="Images à analyser"
+            onChange={(event) => {
+              setVisionFiles(Array.from(event.target.files ?? []));
+              setVisionError(null);
+            }}
+            className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-lg file:border file:border-border/60 file:bg-background/50 file:px-3 file:py-1.5 file:text-foreground"
+          />
+          {previews.length > 0 && (
+            <ul className="flex flex-wrap gap-2" aria-label="Aperçu des images sélectionnées">
+              {previews.map((preview, index) => (
+                <li
+                  key={`${preview.name}-${index}`}
+                  className="flex items-center gap-2 rounded-xl border border-border/60 p-1.5 text-[10px]"
+                >
+                  {preview.url && (
+                    <img
+                      src={preview.url}
+                      alt={`Aperçu de ${preview.name}`}
+                      className="size-10 rounded-lg object-cover"
+                    />
+                  )}
+                  <span className="max-w-[9rem] truncate">{preview.name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Textarea
+            value={visionQuestion}
+            onChange={(event) => setVisionQuestion(event.target.value)}
+            placeholder="Question facultative (non interprétée)…"
+            maxLength={500}
+            aria-label="Question (non interprétée)"
+            className="resize-none"
+          />
+          <label className="flex items-start gap-2 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={visionConsent}
+              onChange={(event) => {
+                setVisionConsent(event.target.checked);
+                setVisionError(null);
+              }}
+              className="mt-0.5"
+            />
+            J’autorise le traitement temporaire de ces images pour le contrôle de qualité.
+          </label>
+          {visionError && (
+            <p role="alert" className="flex items-start gap-2 text-xs text-rose">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              {visionError}
+            </p>
+          )}
+          <Button type="submit" disabled={vision.isPending}>
+            {vision.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <ImageIcon className="size-4" />
+            )}
+            Analyser la qualité
+          </Button>
+        </form>
+
         <p className="mt-3 text-[10px] text-muted-foreground">
           Cet assistant donne des informations cosmétiques générales : il ne constitue pas un
           diagnostic et ne remplace pas un dermatologue.

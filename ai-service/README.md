@@ -87,7 +87,7 @@ rester en BFF/PKCE et stocker le token en mémoire). Les réponses indiquent
 | PATCH | `/conversations/{id}/archive` | `{"archived": true|false}` — archivage réversible, ownership `sub` strict |
 | POST | `/knowledge/ingest` | Ingestion multipart audité (rôle admin) |
 | POST | `/analysis/explain` | Explication de faits fournis par l'appelant |
-| POST | `/vision/analyze` | Qualité d'image uniquement (1–5 images, consentement requis) |
+| POST | `/vision/analyze` | Qualité d'image uniquement (1–5 images, consentement requis, `question?` non interprétée) |
 
 Erreurs uniformes : `{"detail", "code", "request_id", "details", "path", "timestamp", "retryable"}`.
 `request_id` reprend `X-Correlation-Id` si fourni. Les erreurs de validation
@@ -116,7 +116,10 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
   PII. Le LLM **demande**, le backend **décide**.
 - **Vision** : `QUALITY_ONLY`, `detectedFeatures=[]`, `confidence=null`, aucun
   score/pathologie/âge de peau. Aucune inférence tant qu'aucun modèle n'a été
-  audité (voir `knowledge_base/MODEL_AUDIT.md`).
+  audité (voir `knowledge_base/MODEL_AUDIT.md`). Le champ `question` est accepté
+  (≤ 500 caractères) mais renvoie `questionReceived=true` et
+  `questionStatus="NOT_INTERPRETED"` : son texte n'est ni renvoyé ni stocké ni
+  transmis à un modèle.
 - **Identité / logs** : `sub` haché dans l'audit, aucun prompt, token, image ou
   donnée de santé dans les logs/métriques.
 

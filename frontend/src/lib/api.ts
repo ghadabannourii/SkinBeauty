@@ -130,6 +130,10 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   }
 
   const res = await fetch(url, { ...options, headers });
+  return parseJsonResponse<T>(res);
+}
+
+async function parseJsonResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
     throw new Error(`${res.status}: ${text}`);
@@ -155,6 +159,19 @@ async function apiFetchText(url: string, options?: RequestInit): Promise<string>
     throw new Error(`${res.status}: ${text}`);
   }
   return res.text();
+}
+
+/**
+ * Variante multipart : le navigateur doit poser lui-même le boundary de
+ * Content-Type. Ajouter "application/json" casserait l'upload d'images.
+ */
+async function apiFetchForm<T>(url: string, body: FormData): Promise<T> {
+  const token = await getAccessToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { method: "POST", body, headers });
+  return parseJsonResponse<T>(res);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -389,6 +406,41 @@ export interface AiChatResponse {
   safetyReasons: string[];
 }
 
+export interface AiVisionQualityCheck {
+  name: string;
+  passed: boolean | null;
+  detail: string;
+}
+
+/** Miroir du contrat QUALITY_ONLY : aucun score, pathologie ou âge de peau. */
+export interface AiVisionResponse {
+  analysisId: string;
+  status: "QUALITY_ONLY";
+  imageQuality: {
+    status: "ACCEPTED" | "REJECTED" | "PARTIAL";
+    checks: AiVisionQualityCheck[];
+    warnings: string[];
+  };
+  detectedFeatures: unknown[];
+  confidence: null;
+  modelVersion: "none";
+  limitations: string[];
+  explanation: string;
+  recommendations: string[];
+  questionReceived: boolean;
+  questionStatus: "NOT_INTERPRETED";
+  createdAt: string;
+  devMode: boolean;
+}
+
+export interface AnalyzeVisionInput {
+  images: File[];
+  consent: boolean;
+  question?: string;
+  language?: string;
+  analysisId?: string;
+}
+
 export const aiApi = {
   /** Le `sub` est déduit côté backend du JWT : aucun userId n'est transmis. */
   chat: (payload: { conversationId?: string; message: string; language?: string }) =>
@@ -396,6 +448,26 @@ export const aiApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  /**
+   * Contrôle qualité d'images uniquement. La question est transmise pour la UX
+   * mais le backend la marque explicitement NOT_INTERPRETED.
+   */
+  analyzeVision: ({
+    images,
+    consent,
+    question,
+    language = "fr",
+    analysisId,
+  }: AnalyzeVisionInput) => {
+    const body = new FormData();
+    images.forEach((image) => body.append("files", image, image.name));
+    body.append("imageConsent", String(consent));
+    body.append("language", language);
+    if (question?.trim()) body.append("question", question.trim());
+    if (analysisId) body.append("analysisId", analysisId);
+    return apiFetchForm<AiVisionResponse>(`${AI_BASE}/api/v1/ai/vision/analyze`, body);
+  },
 
   listConversations: (archived = false, page = 1, pageSize = 20) =>
     apiFetch<AiConversationPage>(

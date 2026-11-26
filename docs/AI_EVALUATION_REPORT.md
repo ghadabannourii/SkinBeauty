@@ -1,7 +1,7 @@
 # Rapport d'évaluation — Service IA SkinBeauty
 
 > **Date** : 2026-11-19 · **Périmètre** : `ai-service/` (phases 3–6 du roadmap), service FastAPI autonome.
-> **Mise à jour phase 10 (2026-11-26)** : 160 tests Pytest, 11 handlers `/api/v1/ai/**`, conversations persistées en SQLite et chatbot branché via la Gateway. Les métriques RAG et l'absence d'appel Ollama/Chroma réel restent inchangées. Preuves : `docs/implementation/PHASE_10_REPORT.md`.
+> **Mise à jour phase 11 (2026-11-26)** : 164 tests Pytest, 11 handlers `/api/v1/ai/**`, conversations persistées en SQLite, chatbot branché via la Gateway et `question?` vision renvoyée `NOT_INTERPRETED` sans écho. Les métriques RAG et l'absence d'appel Ollama/Chroma/Groq réel restent inchangées. Preuves : `docs/implementation/PHASE_11_REPORT.md`.
 > **Règle appliquée** : aucun résultat n'est revendiqué sans commande exécutée. Les métriques RAG sont publiées avec leur protocole et leurs limites ; aucune cible n'est déclarée atteinte sans jeu de test adapté.
 
 ---
@@ -10,14 +10,14 @@
 
 | Élément | Résultat vérifié | Verdict |
 |---|---|---|
-| Suite de tests `pytest` | **151 passed** historiquement ; **160 passed** après phase 10 | ✅ |
+| Suite de tests `pytest` | **151 passed** historiquement ; **164 passed** après phase 11 | ✅ |
 | Endpoints `/api/v1/ai/**` | 9 handlers historiques ; **11 après phase 10** (ajout de `PATCH /conversations/{id}/archive`) | ✅ implémentés |
 | Identité / IDOR | `sub` uniquement ; 10 tests dédiés | ✅ |
 | Refus de diagnostic / prescription FR·EN·AR | 12 tests dédiés | ✅ |
 | Prompt injection (FR/EN/AR + RAG + outils) | 7 tests dédiés | ✅ |
 | Tool calling contrôlé (7 outils read-only) | 17 tests dédiés | ✅ |
 | Citations sans invention | 28 tests RAG dont 5 sur `CitationService` | ✅ |
-| Vision sans diagnostic | 12 tests dédiés | ✅ |
+| Vision sans diagnostic | 16 tests dédiés, dont question non interprétée et sans écho | ✅ |
 | RAG hors ligne (jeu doré de 8 cas) | P@5 0,500 · R@5 1,000 · MRR 0,750 · refus 0,000 | ⚠️ **non validé** |
 | Appel réel Ollama / ChromaDB serveur | Aucun | ⚠️ **non testé** |
 
@@ -48,7 +48,7 @@ Répartition des 151 tests (collecte pytest) :
 | `test_prompt_injection.py` | 7 | Injection FR/EN/AR avant LLM, neutralisation dans RAG/outils, fuite de prompt système |
 | `test_tools.py` | 17 | 7 outils read-only, interdiction `userId`, JSON Schema, allowlist rôle, audit sans PII |
 | `test_rag.py` | 28 | SHA256, whitelist extensions, chunking, métadonnées, dédup, retrieval seuillé, citations |
-| `test_vision.py` | 12 | Qualité d'image seulement, consentement, 1–5 images, EXIF, repli sans OpenCV |
+| `test_vision.py` | 16 | Qualité d'image seulement, consentement, 1–5 images, EXIF, repli sans OpenCV, question ≤ 500 caractères non interprétée |
 | `test_explain_and_scripts.py` | 14 | Explication de snapshot, évaluation RAG, scripts CLI, régression d'import |
 
 ---
@@ -106,7 +106,7 @@ Script : `python scripts/evaluate_rag.py` (corrigé pour être exécutable tel q
 
 ## 5. Vision et explication d'analyse
 
-- `/vision/analyze` accepte 1–5 images, exige un consentement explicite, vérifie format/taille/dimensions/intégrité/EXIF et renvoie **uniquement** des contrôles de qualité.
+- `/vision/analyze` accepte 1–5 images, exige un consentement explicite, vérifie format/taille/dimensions/intégrité/EXIF et renvoie **uniquement** des contrôles de qualité. Le champ `question?` est borné à 500 caractères et renvoyé comme `NOT_INTERPRETED` : son texte n'est ni échoé ni transmis à un modèle (aucun appel Groq).
 - `detectedFeatures=[]`, `confidence=null` : aucun score, pathologie, âge de peau ni diagnostic n'est produit — choix volontaire, documenté dans `knowledge_base/MODEL_AUDIT.md`.
 - Sans OpenCV, netteté et luminosité sont marquées `passed=null` (non mesurées) au lieu d'être devinées.
 - `/analysis/explain` exige un `snapshot` de faits fourni par l'appelant ; sans snapshot, le service refuse (422 `INSUFFICIENT_EVIDENCE`) sans fabriquer de valeurs. Les champs absents sont explicitement marqués `inconnue`/`null`.

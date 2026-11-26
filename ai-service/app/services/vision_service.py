@@ -19,7 +19,7 @@ from ..core.errors import AIError
 from ..core.middleware import get_metrics
 from ..models.documents import utc_now
 from ..schemas.vision import ImageQuality, QualityCheck, VisionAnalysisResponse
-from .safety_service import ANALYSIS_UNAVAILABLE, Language
+from .safety_service import ANALYSIS_UNAVAILABLE, QUESTION_NOT_INTERPRETED, Language
 
 try:  # OpenCV reste optionnel
     import cv2  # type: ignore[import-not-found]
@@ -27,6 +27,7 @@ except ImportError:  # pragma: no cover - dépend de l'environnement
     cv2 = None  # type: ignore[assignment]
 
 MAX_IMAGE_BYTES = 5_000_000
+MAX_QUESTION_CHARS = 500
 MIN_DIMENSION = 256
 BLUR_VARIANCE_THRESHOLD = 100.0
 MIN_LUMINANCE = 40.0
@@ -52,6 +53,22 @@ def _image_format(data: bytes) -> str:
     if data.startswith(b"\xff\xd8\xff"):
         return "jpeg"
     raise AIError(415, "UNSUPPORTED_MEDIA_TYPE", "Format d'image non autorisé (PNG/JPEG uniquement).")
+
+
+def _normalize_question(question: str | None) -> str | None:
+    """Borne la question sans la conserver, l'échoer ou l'interpréter."""
+    if question is None:
+        return None
+    cleaned = " ".join(question.strip().split())
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_QUESTION_CHARS:
+        raise AIError(
+            422,
+            "VALIDATION_ERROR",
+            f"Question trop longue ({MAX_QUESTION_CHARS} caractères maximum).",
+        )
+    return cleaned
 
 
 def _png_info(data: bytes) -> tuple[int, int, bool]:
@@ -227,12 +244,14 @@ class VisionService:
         language: Language,
         dev_mode: bool = False,
         analysis_id: str | None = None,
+        question: str | None = None,
     ) -> VisionAnalysisResponse:
         get_metrics().vision_requests += 1
         if not consent:
             raise AIError(403, "CONSENT_REQUIRED", "Consentement image explicite requis.")
         if not 1 <= len(images) <= 5:
             raise AIError(400, "VALIDATION_ERROR", "Fournir entre 1 et 5 images.")
+        normalized_question = _normalize_question(question)
 
         all_checks: list[QualityCheck] = []
         all_warnings: list[str] = []
@@ -247,7 +266,16 @@ class VisionService:
         unavailable = any(check.passed is None for check in all_checks)
         quality_status = "REJECTED" if failed else ("PARTIAL" if unavailable else "ACCEPTED")
         unavailable_message = ANALYSIS_UNAVAILABLE[language]
-        limitations = [unavailable_message, LICENSE_BIAS_NOTE, "Aucune donnée de santé n'est stockée ni journalisée."]
+        explanation = unavailable_message
+        if normalized_question is not None:
+            explanation = f"{explanation} {QUESTION_NOT_INTERPRETED[language]}"
+        limitations = [
+            unavailable_message,
+            LICENSE_BIAS_NOTE,
+            "Aucune donnée de santé n'est stockée ni journalisée.",
+        ]
+        if normalized_question is not None:
+            limitations.append(QUESTION_NOT_INTERPRETED[language])
 
         return VisionAnalysisResponse(
             analysis_id=analysis_id or str(uuid.uuid4()),
@@ -257,8 +285,10 @@ class VisionService:
             confidence=None,
             model_version="none",
             limitations=limitations,
-            explanation=unavailable_message,
+            explanation=explanation,
             recommendations=[],
+            question_received=normalized_question is not None,
+            question_status="NOT_INTERPRETED",
             created_at=utc_now(),
             dev_mode=dev_mode,
         )

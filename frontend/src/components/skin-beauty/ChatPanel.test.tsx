@@ -13,6 +13,7 @@ vi.mock("@/lib/api", () => ({
     getConversation: vi.fn(),
     setArchived: vi.fn(),
     deleteConversation: vi.fn(),
+    analyzeVision: vi.fn(),
   },
 }));
 
@@ -23,6 +24,7 @@ vi.mock("sonner", () => ({
 const chat = vi.mocked(aiApi.chat);
 const listConversations = vi.mocked(aiApi.listConversations);
 const getConversation = vi.mocked(aiApi.getConversation);
+const analyzeVision = vi.mocked(aiApi.analyzeVision);
 
 const emptyPage = {
   items: [],
@@ -31,6 +33,27 @@ const emptyPage = {
   totalItems: 0,
   totalPages: 0,
   links: { self: "/api/v1/ai/conversations?page=1", next: null, prev: null },
+};
+
+const visionResponse = {
+  analysisId: "v-1",
+  status: "QUALITY_ONLY" as const,
+  imageQuality: {
+    status: "PARTIAL" as const,
+    checks: [{ name: "format", passed: true, detail: "PNG reconnu." }],
+    warnings: ["Contrôles de netteté indisponibles."],
+  },
+  detectedFeatures: [],
+  confidence: null,
+  modelVersion: "none" as const,
+  limitations: ["Aucune donnée de santé n'est stockée ni journalisée."],
+  explanation:
+    "Analyse d'image indisponible : aucun modèle validé n'est déployé. Question reçue mais non interprétée : aucun diagnostic ni réponse à cette question n'est fourni.",
+  recommendations: [],
+  questionReceived: true,
+  questionStatus: "NOT_INTERPRETED" as const,
+  createdAt: "2026-11-26T12:00:00Z",
+  devMode: false,
 };
 
 function renderPanel() {
@@ -47,6 +70,7 @@ describe("ChatPanel — conversations et réponses réelles du backend", () => {
     chat.mockReset();
     listConversations.mockReset();
     getConversation.mockReset();
+    analyzeVision.mockReset();
     vi.mocked(toast.error).mockReset();
     listConversations.mockResolvedValue(emptyPage);
   });
@@ -172,5 +196,66 @@ describe("ChatPanel — conversations et réponses réelles du backend", () => {
       message: "Suite",
       language: "fr",
     });
+  });
+
+  it("analyse les images sans jamais échoer la question non interprétée", async () => {
+    analyzeVision.mockResolvedValue(visionResponse);
+    const marker = "QUESTION_SENSIBLE_987";
+    const user = userEvent.setup();
+    renderPanel();
+    const image = new File(["png"], "photo.png", { type: "image/png" });
+
+    await user.upload(screen.getByLabelText("Images à analyser"), image);
+    await user.type(screen.getByLabelText("Question (non interprétée)"), marker);
+    await user.click(screen.getByLabelText(/J’autorise le traitement temporaire/));
+    await user.click(screen.getByRole("button", { name: /analyser la qualité/i }));
+
+    await waitFor(() => expect(screen.getByText(/Contrôle qualité image/)).toBeInTheDocument());
+    expect(analyzeVision).toHaveBeenCalledWith({
+      images: [image],
+      consent: true,
+      question: marker,
+      language: "fr",
+    });
+    expect(document.body).not.toHaveTextContent(marker);
+    expect(screen.getByText(/Question non interprétée/)).toBeInTheDocument();
+    expect(screen.getByText(/Analyse d'image indisponible/)).toBeInTheDocument();
+    expect(screen.getByText(/format : OK/)).toBeInTheDocument();
+  });
+
+  it("exige le consentement avant tout appel vision", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.upload(
+      screen.getByLabelText("Images à analyser"),
+      new File(["png"], "photo.png", { type: "image/png" }),
+    );
+    await user.click(screen.getByRole("button", { name: /analyser la qualité/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Consentement image explicite requis."),
+    );
+    expect(analyzeVision).not.toHaveBeenCalled();
+  });
+
+  it("affiche l'erreur backend sans inventer de résultat d'analyse", async () => {
+    analyzeVision.mockRejectedValue(new Error("422: VALIDATION_ERROR"));
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.upload(
+      screen.getByLabelText("Images à analyser"),
+      new File(["png"], "photo.png", { type: "image/png" }),
+    );
+    await user.click(screen.getByLabelText(/J’autorise le traitement temporaire/));
+    await user.click(screen.getByRole("button", { name: /analyser la qualité/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("422: VALIDATION_ERROR"),
+    );
+    expect(
+      screen.getByText(/Cet assistant donne des informations cosmétiques/),
+    ).toBeInTheDocument();
   });
 });
