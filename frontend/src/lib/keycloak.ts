@@ -196,6 +196,17 @@ export async function completeAuthorizationFlow(
 }
 
 /**
+ * Identifiant envoyé à Keycloak en mode ROPC démonstration.
+ *
+ * Keycloak accepte ici l'email complet (`loginWithEmailAllowed`) : couper avant
+ * le `@` renvoie un 401 pour les comptes dont le username est l'email. Un
+ * username sans `@` est laissé intact pour les comptes historiques (alice…).
+ */
+export function normalizeRopcUsername(identifier: string): string {
+  return identifier.trim();
+}
+
+/**
  * Connexion avec username + password (Resource Owner Password Credentials).
  * LEGACY : conservé uniquement pour les scripts de démonstration locale avec
  * `VITE_ENABLE_ROPC_LOGIN=true`. L'UI de production utilise le flux

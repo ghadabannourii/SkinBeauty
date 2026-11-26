@@ -7,8 +7,19 @@ import {
   createCodeVerifier,
   isValidPkceState,
   getRedirectUri,
+  normalizeRopcUsername,
   type PkceSession,
 } from "./keycloak";
+
+describe("Keycloak — identifiant ROPC démonstration", () => {
+  it("conserve l'email complet attendu par le realm", () => {
+    expect(normalizeRopcUsername("  pkce.test@skinbeauty.tn  ")).toBe("pkce.test@skinbeauty.tn");
+  });
+
+  it("conserve un username sans @ (comptes historiques)", () => {
+    expect(normalizeRopcUsername("alice")).toBe("alice");
+  });
+});
 
 describe("Keycloak — Authorization Code + PKCE", () => {
   const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";

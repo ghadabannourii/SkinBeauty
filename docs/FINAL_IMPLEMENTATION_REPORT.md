@@ -15,7 +15,7 @@
 | Fiabilité événements | ✅ Envelope versionnée, `eventId`, DLQ, retry, idempotence — 5 + 2 tests |
 | Service IA autonome | ✅ FastAPI, 11 handlers `/api/v1/ai/**` (dont `PATCH /conversations/{id}/archive`), RAG sourcé, 7 outils read-only, conversations **persistées en SQLite** par `sub`, vision sans diagnostic — **164 tests Pytest** |
 | Chatbot et route IA | ✅ Route `/chat` protégée branchée sur `/api/v1/ai/**` via Gateway (`order=0`) ; refus backend affiché en navigateur PKCE ; persistance vérifiée après redémarrage du conteneur ; parcours image `QUALITY_ONLY` avec question non interprétée et Markdown sûr |
-| Tests globaux | ✅ **310 tests exécutés lors de la régression phase 11, 0 échec** (49 Vitest + 53 Jest + 38 + 6 JUnit + 164 Pytest ; `eureka-server`/`config-server` non relancés à cette occasion) ; CI GitHub historique **9/9 jobs verts** (voir `docs/TEST_REPORT.md` §§6–7) |
+| Tests globaux | ✅ **312 tests exécutés lors de la régression phase 12, 0 échec** (51 Vitest + 53 Jest + 38 + 6 JUnit + 164 Pytest ; `eureka-server`/`config-server` non relancés à cette occasion) ; CI GitHub historique **9/9 jobs verts** (voir `docs/TEST_REPORT.md` §§6–7) |
 | CI indépendante | ✅ `.github/workflows/ci.yml`, 6 jobs, caches, actions versionnées, 0 `continue-on-error` |
 | Docker | ✅ Profil `ai` optionnel ajouté, 12 services historiques inchangés, `config --quiet` et `docker build` verts |
 | Sécurité résiduelle | ⚠️ **PKCE vérifié en navigateur, mais pas de BFF/cookies HttpOnly** et session perdue au rechargement (M-11, SEC-01/SEC-06). ROPC relégué derrière un flag. |
@@ -95,6 +95,13 @@ Rapport : `docs/AI_EVALUATION_REPORT.md`.
 - Seule l'ergonomie est reprise : `aiApi.analyzeVision` en `FormData` authentifié, `AiMarkdown` sans HTML/images/`javascript:`, formulaire image avec aperçu local, consentement explicite, chargement et erreurs dans `/chat`.
 - Le backend accepte `question` (≤ 500 caractères) mais répond `questionReceived` + `questionStatus="NOT_INTERPRETED"` ; le texte n'est ni échoé, ni stocké, ni transmis à un modèle. Aucun Groq, aucun diagnostic, aucune comparaison de modèles.
 - **310 tests exécutés**, 0 échec ; `npm audit` frontend : 0 vulnérabilité. Détails et risques : `docs/implementation/PHASE_11_REPORT.md`. `R-14` reste **PARTIAL** (Ollama/RAG ≥ 50 non validés).
+
+### Phase 12 — validation live avec de vraies images · **PARTIAL (aucune détection clinique revendiquée)**
+
+- Trois images dermatologiques réelles sous licence (Wikimedia Commons, manifeste hors dépôt) envoyées via le Gateway avec JWT Keycloak, en `fr`/`en`/`ar`, une et trois images à la fois. Réponses conformes : `QUALITY_ONLY`, `detectedFeatures=[]`, `confidence=null`, `modelVersion=none`, question non échoée et `NOT_INTERPRETED`.
+- Chemins négatifs vérifiés : `401` sans token, `403` sans consentement, `415` format invalide, `422` image > 5 Mo ou question > 500 caractères, `400` au-delà de 5 images. Journaux sans question/image/PII ; SQLite sans conversation ni message issu de la vision.
+- Deux défauts corrigés : image Docker AI obsolète reconstruite (`--build`), et email tronqué avant `@` dans le formulaire ROPC local (`normalizeRopcUsername` + 2 tests Vitest). Parcours navigateur `/chat` validé avec aperçu, consentement et rendu sûr.
+- **312 tests exécutés**, 0 échec. Détails et risques : `docs/implementation/PHASE_12_REPORT.md`. `R-14` reste **PARTIAL** (Ollama/RAG ≥ 50 non validés).
 
 ---
 
@@ -196,7 +203,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 | Parcours navigateur `/chat` (PKCE) | ✅ conversation backend, refus de sécurité affiché, suppression via l'UI |
 | `git diff --check` | ✅ 0 erreur |
 
-**Total : 310 tests exécutés lors de la régression phase 11, 0 échec** (hors `eureka-server`/`config-server`, non relancés à cette occasion). Détail complet dans `docs/TEST_REPORT.md` (§§6–7 pour l'état courant, §2.6 pour l'historique du run GitHub Actions) et `docs/implementation/PHASE_11_REPORT.md`.
+**Total : 312 tests exécutés lors de la régression phase 12, 0 échec** (hors `eureka-server`/`config-server`, non relancés à cette occasion). Détail complet dans `docs/TEST_REPORT.md` (§§6–7 pour l'état courant, §2.6 pour l'historique du run GitHub Actions) et `docs/implementation/PHASE_12_REPORT.md`.
 
 ---
 
@@ -218,7 +225,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 
 La mission a été menée **sans casser l'existant** : l'architecture microservices d'origine est intacte, les trois correctifs préexistants ont été préservés puis commités, et chaque promesse de sécurité ou de test a été vérifiée par une commande réelle. Les faiblesses historiques les plus graves — identité implicite `userId=1`, IDOR, admin tout-puissant, RabbitMQ non idempotent, tests vides — sont **levées et couvertes par des tests**. Le service IA ajouté est **sécurisé par conception** (refus plutôt qu'invention) et **testé**, mais sa valeur clinique reste **non démontrée**.
 
-Les statuts `PARTIAL`/`MISSING` et les risques ci-dessus sont maintenus tels quels dans la matrice de traçabilité : **aucun embellissement, aucune validation fictive**. La phase 9 a transformé les trois `BROKEN` historiques en `DONE` (R-01, R-12) ou `PARTIAL` (M-11) à partir de preuves réelles (containers, MySQL, MongoDB, navigateur, tests). La phase 10 a rendu le chatbot réellement branché et ses conversations persistantes, et a démontré que le profil `ai` démarre — sans pour autant revendiquer une réponse clinique générée, faute d'appel Ollama validé. La phase 11 a ajouté l'UX vision sûre du tutoriel sans copier son diagnostic Groq ; `R-14` reste `PARTIAL`. Ce rapport constitue le point d'entrée pour une décision de démonstration (favorable) ou de production (nécessite les actions correctives listées).
+Les statuts `PARTIAL`/`MISSING` et les risques ci-dessus sont maintenus tels quels dans la matrice de traçabilité : **aucun embellissement, aucune validation fictive**. La phase 9 a transformé les trois `BROKEN` historiques en `DONE` (R-01, R-12) ou `PARTIAL` (M-11) à partir de preuves réelles (containers, MySQL, MongoDB, navigateur, tests). La phase 10 a rendu le chatbot réellement branché et ses conversations persistantes, et a démontré que le profil `ai` démarre — sans pour autant revendiquer une réponse clinique générée, faute d'appel Ollama validé. La phase 11 a ajouté l'UX vision sûre du tutoriel sans copier son diagnostic Groq ; la phase 12 l'a validée avec de vraies images via le Gateway et le navigateur, sans jamais revendiquer de détection clinique ; `R-14` reste `PARTIAL`. Ce rapport constitue le point d'entrée pour une décision de démonstration (favorable) ou de production (nécessite les actions correctives listées).
 
 ### Documents livrés
 
@@ -229,6 +236,6 @@ Les statuts `PARTIAL`/`MISSING` et les risques ci-dessus sont maintenus tels que
 - `docs/DEPLOYMENT_GUIDE.md`
 - `docs/audit/REQUIREMENTS_TRACEABILITY.md` (mis à jour)
 - `docs/architecture/API_CONTRACTS.md` (mis à jour)
-- `docs/implementation/IMPLEMENTATION_ROADMAP.md`, `PHASE_1_REPORT.md`, `PHASE_2_REPORT.md`, `PHASE_9_REPORT.md`, `PHASE_10_REPORT.md`
+- `docs/implementation/IMPLEMENTATION_ROADMAP.md`, `PHASE_1_REPORT.md`, `PHASE_2_REPORT.md`, `PHASE_9_REPORT.md`, `PHASE_10_REPORT.md`, `PHASE_11_REPORT.md`, `PHASE_12_REPORT.md`
 - `.github/workflows/ci.yml`
 - `ai-service/` (service autonome complet, README inclus)

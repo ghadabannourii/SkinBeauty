@@ -1,7 +1,7 @@
 # Rapport de tests final — SkinBeauty / DeepSkyn
 
 > **Date** : 2026-11-20 · **Dernière exécution historique** : 00:35 UTC (run GitHub Actions `44638826563`)
-> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état au 2026-11-20. Les phases 9–11 portent la régression courante à **310 tests exécutés, 0 échec** (détail §§6–7). Les rapports `docs/implementation/PHASE_9_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md` et `docs/implementation/PHASE_11_REPORT.md` font foi pour les exécutions récentes.
+> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état au 2026-11-20. Les phases 9–12 portent la régression courante à **312 tests exécutés, 0 échec** (détail §§6–7). Les rapports `docs/implementation/PHASE_9_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md`, `docs/implementation/PHASE_11_REPORT.md` et `docs/implementation/PHASE_12_REPORT.md` font foi pour les exécutions récentes.
 > **Règle appliquée** : seules les commandes réellement exécutées sont reportées. Aucun test n'a été ignoré, désactivé ou falsifié. Aucun `contextLoads()` vide ne subsiste. Aucun `continue-on-error` n'est utilisé pour masquer un échec.
 
 ---
@@ -184,6 +184,20 @@ Ces absences sont des **risques résiduels explicites**, pas des réussites dég
 | **TOTAL exécuté en phase 11** | — | **0 échec** | **310** |
 
 `eureka-server` et `config-server` ne sont toujours pas relancés ; la somme 310 ne les inclut pas. Les 12 tests supplémentaires sont : 4 Pytest (`test_vision.py`), 2 Vitest (`api.test.ts`), 3 Vitest (`AiMarkdown.test.tsx`) et 3 Vitest (`ChatPanel.test.tsx`).
+
+### Régressions de la phase 12 (2026-11-26)
+
+| Couche | Commande | Résultat | Tests |
+|---|---|---|---|
+| `profil-ms` | `mvn -q test` | ✅ exit 0 | **38** |
+| `gateway` | `mvn -q test` | ✅ exit 0 | **6** |
+| `routine-ms` | `npm test -- --runInBand` | ✅ 6 suites / 6 | **53** |
+| Frontend | `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 51/51 (10 fichiers), tsc 0 erreur, lint 0 erreur / 6 avertissements préexistants, build OK | **51** |
+| `ai-service` | `python -m pytest -q` | ✅ 164 passed | **164** |
+| Sécurité dépendances | `npm audit --audit-level=high` (frontend) | ✅ 0 vulnérabilité | — |
+| **TOTAL exécuté en phase 12** | — | **0 échec** | **312** |
+
+Les 2 tests Vitest supplémentaires sont dans `pkce.test.ts` (`normalizeRopcUsername`) et corrigent la troncature de l'email en mode ROPC démonstration. Détail des preuves live (images Wikimedia, probe Gateway, navigateur, logs, SQLite) : `docs/implementation/PHASE_12_REPORT.md`.
 
 ### Preuves live complémentaires
 

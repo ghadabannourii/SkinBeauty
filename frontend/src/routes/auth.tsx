@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AmbientBackground } from "@/components/skin-beauty/AmbientBackground";
-import { login, startAuthorizationFlow } from "@/lib/keycloak";
+import { login, normalizeRopcUsername, startAuthorizationFlow } from "@/lib/keycloak";
 import { Loader2, ShieldCheck } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
@@ -50,9 +50,8 @@ function AuthPage() {
     try {
       if (mode === "login") {
         // ── Connexion Keycloak ──────────────────────────────────────────
-        // Utilise le username (email avant @) ou email complet selon la config Keycloak
-        const username = email.includes("@") ? email.split("@")[0] : email;
-        await login(username, password);
+        // Le realm autorise la connexion par email complet ; ne pas tronquer l'identifiant.
+        await login(normalizeRopcUsername(email), password);
         toast.success("Connexion réussie ✨");
         setTimeout(() => navigate({ to: "/dashboard" }), 500);
       } else {
