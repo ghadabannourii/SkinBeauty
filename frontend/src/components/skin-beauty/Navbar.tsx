@@ -1,4 +1,6 @@
 import { Link } from "@tanstack/react-router";
+import { LogOut } from "lucide-react";
+import { logout as keycloakLogout } from "@/lib/keycloak";
 import { ThemeToggle } from "./ThemeToggle";
 
 const links = [
@@ -10,6 +12,17 @@ const links = [
 ] as const;
 
 export function Navbar({ variant = "marketing" }: { variant?: "marketing" | "app" }) {
+  /**
+   * Déconnexion : on révoque le refresh token puis on force un rechargement
+   * complet. Les tokens vivent en mémoire (module keycloak.ts) : un reload
+   * garantit que TOUTES les instances de useAuth et le garde de route
+   * repartent d'un état propre, sans état fantôme « connecté ».
+   */
+  const handleLogout = async () => {
+    await keycloakLogout();
+    window.location.assign("/auth");
+  };
+
   return (
     <nav className="sticky top-0 z-50 px-6 py-4 flex justify-between items-center backdrop-blur-xl bg-background/60 border-b border-border">
       <Link to="/" className="flex items-center gap-2 group">
@@ -34,18 +47,37 @@ export function Navbar({ variant = "marketing" }: { variant?: "marketing" | "app
           </div>
         ) : (
           <div className="hidden md:flex gap-6 text-sm font-medium text-muted-foreground">
-            <a href="#science" className="hover:text-foreground transition-colors">The Science</a>
-            <a href="#ritual" className="hover:text-foreground transition-colors">Rituals</a>
-            <a href="#testimonials" className="hover:text-foreground transition-colors">Community</a>
+            <a href="#science" className="hover:text-foreground transition-colors">
+              The Science
+            </a>
+            <a href="#ritual" className="hover:text-foreground transition-colors">
+              Rituals
+            </a>
+            <a href="#testimonials" className="hover:text-foreground transition-colors">
+              Community
+            </a>
           </div>
         )}
         <ThemeToggle />
-        <Link
-          to={variant === "app" ? "/dashboard" : "/auth"}
-          className="px-5 py-2 bg-foreground text-background rounded-full text-xs font-medium tracking-wider hover:scale-105 transition-transform shadow-sm"
-        >
-          {variant === "app" ? "MY GLOW" : "ENTER"}
-        </Link>
+        {variant === "app" ? (
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            aria-label="Se déconnecter"
+            title="Se déconnecter"
+            className="flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-medium tracking-wider text-muted-foreground transition-colors hover:border-rose/40 hover:text-rose"
+          >
+            <LogOut className="size-3.5" />
+            LOGOUT
+          </button>
+        ) : (
+          <Link
+            to="/auth"
+            className="px-5 py-2 bg-foreground text-background rounded-full text-xs font-medium tracking-wider hover:scale-105 transition-transform shadow-sm"
+          >
+            ENTER
+          </Link>
+        )}
       </div>
     </nav>
   );

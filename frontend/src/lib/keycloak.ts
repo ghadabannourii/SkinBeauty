@@ -13,7 +13,7 @@
  *   - realm role "admin" → ROLE_ADMIN (écriture)
  */
 
-const KEYCLOAK_URL = import.meta.env.VITE_KEYCLOAK_URL ?? "http://localhost:8099";
+const KEYCLOAK_URL = import.meta.env.VITE_KEYCLOAK_URL ?? "";
 const REALM = import.meta.env.VITE_KEYCLOAK_REALM ?? "SkinBeautyRealm";
 const CLIENT_ID = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? "skinbeauty-frontend";
 

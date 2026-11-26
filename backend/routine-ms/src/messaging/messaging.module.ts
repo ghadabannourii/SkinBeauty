@@ -1,6 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { RabbitMQModule } from '@golevelup/nestjs-rabbitmq';
-import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ConflictProducerService } from './conflict-producer.service';
 import { AnalyseConsumerService } from './analyse-consumer.service';
 import { ProfilConsumerService } from './profil-consumer.service';
@@ -21,12 +20,10 @@ import { getRabbitMQConfig } from '../config/rabbitmq.config';
  */
 @Module({
   imports: [
-    // Configuration RabbitMQ chargée depuis les variables d'environnement
-    RabbitMQModule.forRootAsync(RabbitMQModule, {
-      imports: [ConfigModule],
-      useFactory: () => getRabbitMQConfig(),
-      inject: [ConfigService],
-    }),
+    // Configuration RabbitMQ chargée depuis les variables d'environnement.
+    // @golevelup/nestjs-rabbitmq >= 7 expose `forRoot(options)` (plus de
+    // `forRootAsync`) ; getRabbitMQConfig() est synchrone et lit process.env.
+    RabbitMQModule.forRoot(getRabbitMQConfig()),
     // forwardRef casse la dépendance circulaire
     forwardRef(() => RoutinesModule),
   ],

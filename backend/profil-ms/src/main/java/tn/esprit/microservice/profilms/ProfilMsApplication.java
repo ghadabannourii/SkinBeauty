@@ -43,7 +43,7 @@ public class ProfilMsApplication {
 
             // ─── Utilisateur 1 : type I (peau très claire) ───────────
             Utilisateur u1 = utilisateurRepo.save(
-                new Utilisateur(null, "Dupont", "Alice", "alice@deepskyn.tn", "I")
+                new Utilisateur(null, "Dupont", "Alice", "alice@skinbeauty.tn", "I")
             );
             analyseRepo.save(
                 new AnalyseCutanee(null, u1, 45, 28, 34, LocalDate.now())
@@ -51,7 +51,7 @@ public class ProfilMsApplication {
 
             // ─── Utilisateur 2 : type III (peau méditerranéenne) ─────
             Utilisateur u2 = utilisateurRepo.save(
-                new Utilisateur(null, "Ben Ali", "Youssef", "youssef@deepskyn.tn", "III")
+                new Utilisateur(null, "Ben Ali", "Youssef", "youssef@skinbeauty.tn", "III")
             );
             analyseRepo.save(
                 new AnalyseCutanee(null, u2, 72, 35, 30, LocalDate.now())

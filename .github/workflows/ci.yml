@@ -1,0 +1,249 @@
+name: SkinBeauty CI
+
+# Pipeline de vérification INDÉPENDANT de ci-cd.yml (déploiement).
+# Règles : jobs indépendants, caches explicites, versions d'actions épinglées,
+# AUCUN `continue-on-error` (un échec doit faire échouer la PR).
+
+on:
+  # Déclenchement manuel depuis l'onglet Actions (bouton « Run workflow »).
+  workflow_dispatch:
+  push:
+    # '', '**' évite l'ambiguïté du '+' dans le nom `backend+fastAPI`.
+    # Chaque branche est ainsi vérifiée avant toute PR.
+    branches: ['**']
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  # ────────────────────────────────────────────────────────────────
+  # 1. Frontend — typage, lint, tests Vitest/RTL + couverture, build SSR
+  # ────────────────────────────────────────────────────────────────
+  frontend:
+    name: Frontend (typecheck, lint, Vitest, build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          # TanStack Start exige >= 22.12.0 ; 24 correspond à l'environnement
+          # local sur lequel les 11 tests et le build SSR ont été vérifiés.
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: TypeScript typecheck
+        working-directory: frontend
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Vitest + coverage
+        working-directory: frontend
+        run: npm run test:coverage
+
+      - name: Build SSR
+        working-directory: frontend
+        run: npm run build
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ────────────────────────────────────────────────────────────────
+  # 2. Java — 4 microservices Spring Boot (matrice indépendante)
+  # ────────────────────────────────────────────────────────────────
+  java:
+    name: Java (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [eureka-server, config-server, profil-ms, gateway]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+          cache: maven
+
+      - name: Build and test ${{ matrix.service }}
+        working-directory: backend/${{ matrix.service }}
+        run: mvn -B test
+
+  # ────────────────────────────────────────────────────────────────
+  # 3. NestJS — routine-ms (build, lint, Jest/Supertest)
+  # ────────────────────────────────────────────────────────────────
+  nestjs:
+    name: NestJS routine-ms (build, lint, Jest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: backend/routine-ms/package-lock.json
+
+      - name: Install dependencies
+        working-directory: backend/routine-ms
+        # Le .npmrc local pose legacy-peer-deps=true (conflit amont documenté).
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        working-directory: backend/routine-ms
+        run: npm run build
+
+      - name: ESLint
+        working-directory: backend/routine-ms
+        run: npm run lint
+
+      - name: Jest + Supertest
+        working-directory: backend/routine-ms
+        run: npm test
+
+      - name: Coverage
+        working-directory: backend/routine-ms
+        run: npm run test:coverage
+
+  # ────────────────────────────────────────────────────────────────
+  # 4. AI — FastAPI service (Pytest/HTTPX, hors ligne, sans Ollama)
+  # ────────────────────────────────────────────────────────────────
+  ai:
+    name: AI service (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Install dependencies
+        working-directory: ai-service
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Pytest (mocks réseau, aucun service externe)
+        working-directory: ai-service
+        run: python -m pytest -q
+
+  # ────────────────────────────────────────────────────────────────
+  # 5. Docker — validation Compose + build de TOUTES les images (dont AI)
+  # ────────────────────────────────────────────────────────────────
+  docker:
+    name: Docker (compose config + builds)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate docker-compose.yml
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Build ai-service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ai-service
+          push: false
+          load: true
+          tags: skinbeauty/ai-service:ci
+          cache-from: type=gha,scope=ai
+          cache-to: type=gha,mode=max,scope=ai
+
+      - name: Build routine-ms image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend/routine-ms
+          push: false
+          load: true
+          tags: skinbeauty/routine-ms:ci
+          cache-from: type=gha,scope=routine
+          cache-to: type=gha,mode=max,scope=routine
+
+      - name: Build profil-ms image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend/profil-ms
+          push: false
+          load: true
+          tags: skinbeauty/profil-ms:ci
+          cache-from: type=gha,scope=profil
+          cache-to: type=gha,mode=max,scope=profil
+
+  # ────────────────────────────────────────────────────────────────
+  # 6. Security — audit des dépendances + revue des dépendances (PR)
+  # ────────────────────────────────────────────────────────────────
+  security:
+    name: Security (dependency audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dependency review (PR uniquement)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: npm audit — frontend
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+      - name: npm audit — routine-ms
+        working-directory: backend/routine-ms
+        run: npm audit --audit-level=high
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: pip-audit — ai-service
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          python -m pip_audit -r ai-service/requirements.txt --strict

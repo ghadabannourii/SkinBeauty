@@ -61,4 +61,9 @@ public class AnalyseService {
 
         return saved;
     }
+
+    /** Suppression d'une analyse existante (404 si elle n'existe plus). */
+    public void delete(Long id) {
+        repository.delete(findById(id));
+    }
 }

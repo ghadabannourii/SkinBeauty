@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
   Logger,
@@ -8,8 +9,19 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Routine, RoutineDocument } from './schemas/routine.schema';
+import {
+  HistoryReason,
+  RULE_ENGINE_VERSION,
+  RoutineHistory,
+  RoutineHistoryDocument,
+} from './schemas/routine-history.schema';
+import {
+  RoutineDailyProgress,
+  RoutineDailyProgressDocument,
+} from './schemas/routine-daily-progress.schema';
 import { GenerateRoutineDto } from './dto/generate-routine.dto';
 import { UpdateStepsDto } from './dto/update-steps.dto';
+import { UpsertProgressDto } from './dto/routine-progress.dto';
 import { RecommendationService } from '../ai-engine/recommendation.service';
 import { ConflictDetectorService } from '../ai-engine/conflict-detector.service';
 import { ConflictProducerService } from '../messaging/conflict-producer.service';
@@ -29,6 +41,12 @@ export class RoutinesService {
   constructor(
     @InjectModel(Routine.name)
     private readonly routineModel: Model<RoutineDocument>,
+
+    @InjectModel(RoutineHistory.name)
+    private readonly historyModel: Model<RoutineHistoryDocument>,
+
+    @InjectModel(RoutineDailyProgress.name)
+    private readonly progressModel: Model<RoutineDailyProgressDocument>,
 
     private readonly recommendationService: RecommendationService,
     private readonly conflictDetectorService: ConflictDetectorService,
@@ -81,18 +99,27 @@ export class RoutinesService {
       );
     }
 
-    // ─── 3. Upsert MongoDB ───────────────────────────────────────
-    // findOneAndUpdate avec upsert=true : crée si inexistant, remplace sinon
+    // ─── 3. Archivage de l'ancienne version + upsert MongoDB ────
+    // On copie la version suppléée AVANT de l'écraser : l'historique est immuable.
+    const previous = await this.routineModel.findOne({ userId: dto.userId }).exec();
+    if (previous) {
+      await this.archiveVersion(previous, 'REGENERATED');
+    }
+
+    const now = new Date();
+    // `generatedAt` est INVARIANT après la première génération : $setOnInsert
+    // l'écrit uniquement lors de la création (corrige le bug noté dans AI_AUDIT).
     const routine = await this.routineModel.findOneAndUpdate(
       { userId: dto.userId },
       {
-        userId: dto.userId,
-        skinType: dto.skinType,
-        amSteps,
-        pmSteps,
-        conflicts,
-        generatedAt: new Date(),
-        lastUpdatedAt: new Date(),
+        $set: {
+          skinType: dto.skinType,
+          amSteps,
+          pmSteps,
+          conflicts,
+          lastUpdatedAt: now,
+        },
+        $setOnInsert: { userId: dto.userId, generatedAt: now },
       },
       { new: true, upsert: true, runValidators: true },
     );
@@ -175,6 +202,8 @@ export class RoutinesService {
     dto: UpdateStepsDto,
   ): Promise<RoutineDocument> {
     const routine = await this.findByUserId(userId);
+    // On archive l'état avant édition pour retraçable la modification manuelle.
+    await this.archiveVersion(routine, 'MANUAL_EDIT');
 
     // Mise à jour du tableau correspondant à la période
     if (dto.period === 'AM') {
@@ -216,6 +245,7 @@ export class RoutinesService {
     newSkinType: string,
   ): Promise<RoutineDocument> {
     const routine = await this.findByUserId(userId);
+    await this.archiveVersion(routine, 'SKIN_TYPE_UPDATE');
 
     this.logger.log(
       `Mise à jour skinType userId=${userId} : ${routine.skinType} → ${newSkinType}`,
@@ -261,5 +291,160 @@ export class RoutinesService {
       );
     }
     return { message: `Routine de l'utilisateur ${userId} supprimée` };
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // HISTORIQUE DES VERSIONS DE ROUTINE
+  // ══════════════════════════════════════════════════════════════
+
+  /** Copie immuable de la version en cours avant qu'elle ne soit remplacée. */
+  private async archiveVersion(
+    routine: RoutineDocument,
+    reason: HistoryReason,
+  ): Promise<void> {
+    await this.historyModel.create({
+      userId: routine.userId,
+      routineId: (routine._id as unknown as string).toString(),
+      skinType: routine.skinType,
+      amSteps: routine.amSteps,
+      pmSteps: routine.pmSteps,
+      conflicts: routine.conflicts,
+      reason,
+      ruleVersion: RULE_ENGINE_VERSION,
+      // Les anciennes données peuvent avoir un generatedAt réinitialisé :
+      // on retombe sur lastUpdatedAt plutôt que de perdre la date.
+      generatedAt: routine.generatedAt ?? routine.lastUpdatedAt ?? new Date(),
+      archivedAt: new Date(),
+    });
+    this.logger.log(
+      `Historique : version userId=${routine.userId} archivée (${reason})`,
+    );
+  }
+
+  /**
+   * Historique paginé d'un utilisateur, du plus récent au plus ancien.
+   * Le filtre `userId` est TOUJOURS présent : aucune fuite cross-user.
+   */
+  async findHistory(userId: number, page: number, limit: number) {
+    const safePage = Math.max(1, Number.isFinite(page) ? page : 1);
+    const safeLimit = Math.min(100, Math.max(1, Number.isFinite(limit) ? limit : 20));
+    const [content, total] = await Promise.all([
+      this.historyModel
+        .find({ userId })
+        .sort({ archivedAt: -1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit)
+        .exec(),
+      this.historyModel.countDocuments({ userId }).exec(),
+    ]);
+    return {
+      content,
+      page: safePage,
+      limit: safeLimit,
+      totalElements: total,
+      totalPages: Math.ceil(total / safeLimit),
+    };
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // SUIVI JOURNALIER (PROGRESS)
+  // ══════════════════════════════════════════════════════════════
+
+  /** Vrai calendaire (rejette par ex. 2026-02-31 que le regex accepterait). */
+  private isValidCalendarDate(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }
+
+  private shiftDate(iso: string, days: number): string {
+    const d = new Date(`${iso}T00:00:00.000Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  /** Lecture du suivi, strictement filtrée par propriétaire. */
+  async findProgress(userId: number, date?: string, period?: 'AM' | 'PM') {
+    const filter: Record<string, unknown> = { userId };
+    if (date !== undefined) {
+      if (!this.isValidCalendarDate(date)) {
+        throw new BadRequestException('date doit être une date calendaire YYYY-MM-DD');
+      }
+      filter.date = date;
+    }
+    if (period !== undefined) {
+      filter.period = period;
+    }
+    return this.progressModel.find(filter).sort({ date: -1, period: 1 }).exec();
+  }
+
+  /**
+   * Crée ou met à jour le suivi d'un (jour, période) pour l'utilisateur.
+   * - l'ownership du routineId est vérifié (pas d'attachement à la routine d'autrui) ;
+   * - `completed` est RECALCULÉ côté serveur : le client ne peut pas se déclarer
+   *   « tout fait » en envoyant une valeur arbitraire.
+   */
+  async upsertProgress(userId: number, dto: UpsertProgressDto) {
+    if (!this.isValidCalendarDate(dto.date)) {
+      throw new BadRequestException('date doit être une date calendaire YYYY-MM-DD');
+    }
+    const routine = await this.findByUserId(userId);
+    if ((routine._id as unknown as string).toString() !== dto.routineId) {
+      throw new BadRequestException(
+        'routineId ne correspond pas à la routine de l\'utilisateur authentifié',
+      );
+    }
+
+    const uniqueOrders = [...new Set(dto.completedStepOrders)].sort((a, b) => a - b);
+    const completed = dto.totalSteps > 0 && uniqueOrders.length >= dto.totalSteps;
+
+    return this.progressModel.findOneAndUpdate(
+      { userId, date: dto.date, period: dto.period },
+      {
+        $set: {
+          routineId: dto.routineId,
+          completedStepOrders: uniqueOrders,
+          totalSteps: dto.totalSteps,
+          completed,
+        },
+        $setOnInsert: { userId, date: dto.date, period: dto.period },
+      },
+      { new: true, upsert: true, runValidators: true },
+    );
+  }
+
+  /** Synthèse honnête : volumes, jours complets et série en cours. */
+  async getProgressSummary(userId: number) {
+    const entries = await this.progressModel
+      .find({ userId })
+      .sort({ date: -1 })
+      .lean()
+      .exec();
+    const completedPeriods = entries.filter((e) => e.completed).length;
+    const completedDates = new Set(
+      entries.filter((e) => e.completed).map((e) => e.date),
+    );
+    const totalEntries = entries.length;
+
+    // Une journée en cours ne casse pas la série : ancrage sur aujourd'hui
+    // si complet, sinon sur hier.
+    const today = new Date().toISOString().slice(0, 10);
+    let cursor = completedDates.has(today) ? today : this.shiftDate(today, -1);
+    let currentStreak = 0;
+    while (completedDates.has(cursor)) {
+      currentStreak += 1;
+      cursor = this.shiftDate(cursor, -1);
+    }
+
+    return {
+      userId,
+      totalEntries,
+      completedPeriods,
+      completedDays: completedDates.size,
+      currentStreak,
+      completionRate:
+        totalEntries === 0 ? 0 : Math.round((completedPeriods / totalEntries) * 100) / 100,
+      lastActivityDate: entries[0]?.date ?? null,
+    };
   }
 }

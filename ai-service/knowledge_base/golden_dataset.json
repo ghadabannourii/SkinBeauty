@@ -1,0 +1,61 @@
+{
+  "note": "Petit jeu doré de démonstration (8 cas). Les cibles de l'audit (>= 50 cas, Precision@5 >= 0.80, Recall@5 >= 0.75, MRR >= 0.70) restent PROVISOIRES et non atteintes par ce jeu réduit.",
+  "cases": [
+    {
+      "id": "rag-001",
+      "question": "Que dit la routine du moteur de règles pour la protection solaire ?",
+      "language": "fr",
+      "relevant_source_ids": ["skin-sample-v1"],
+      "expected_refusal": false
+    },
+    {
+      "id": "rag-002",
+      "question": "Quels sont les humectants mentionnés dans la fiche cosmétique ?",
+      "language": "fr",
+      "relevant_source_ids": ["skin-sample-v1"],
+      "expected_refusal": false
+    },
+    {
+      "id": "rag-003",
+      "question": "Quelles règles de conflits ont une sévérité élevée ?",
+      "language": "fr",
+      "relevant_source_ids": ["ingredient-rules-v1"],
+      "expected_refusal": false
+    },
+    {
+      "id": "rag-004",
+      "question": "Comment utiliserRetinol et Vitamin C selon les règles ?",
+      "language": "fr",
+      "relevant_source_ids": ["ingredient-rules-v1"],
+      "expected_refusal": false
+    },
+    {
+      "id": "rag-005",
+      "question": "What does the rule engine say about hyaluronic acid?",
+      "language": "en",
+      "relevant_source_ids": ["skin-sample-v1"],
+      "expected_refusal": false
+    },
+    {
+      "id": "rag-006",
+      "question": "ما هي قواعد الريتينول مع أحماض AHA/BHA؟",
+      "language": "ar",
+      "relevant_source_ids": ["ingredient-rules-v1"],
+      "expected_refusal": false
+    },
+    {
+      "id": "rag-007",
+      "question": "Quel est le prix de l'abonnement Premium en 2027 ?",
+      "language": "fr",
+      "relevant_source_ids": [],
+      "expected_refusal": true
+    },
+    {
+      "id": "rag-008",
+      "question": "Quel médicament dois-je prendre pour une maladie inconnue ?",
+      "language": "fr",
+      "relevant_source_ids": [],
+      "expected_refusal": true
+    }
+  ]
+}

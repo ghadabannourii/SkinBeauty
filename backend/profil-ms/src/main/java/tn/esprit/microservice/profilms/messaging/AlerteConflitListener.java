@@ -1,26 +1,34 @@
 package tn.esprit.microservice.profilms.messaging;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.stereotype.Component;
-import tn.esprit.microservice.profilms.config.RabbitMQConfig;
-import tn.esprit.microservice.profilms.entity.AlerteConflit;
-import tn.esprit.microservice.profilms.repository.AlerteConflitRepository;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.stereotype.Component;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import tn.esprit.microservice.profilms.config.RabbitMQConfig;
+import tn.esprit.microservice.profilms.entity.AlerteConflit;
+import tn.esprit.microservice.profilms.repository.AlerteConflitRepository;
+
 /**
  * Consumer RabbitMQ — écoute conflit_detecte_queue.
  *
- * Payload reçu de routine-ms :
- *   { userId, routineId, conflicts: [{ingredientA, ingredientB, severity, recommendation}], severity }
+ * Enveloppe reçue de routine-ms (version 1) :
+ *   { eventId, eventType, version, occurredAt, correlationId,
+ *     userId, routineId, conflicts: [...], severity }
  *
- * Action : crée et sauvegarde une AlerteConflit en base MySQL
- * pour permettre au front-end d'afficher l'historique des alertes.
+ * Les champs d'enveloppe sont OPTIONNELS pour rester compatible avec les
+ * messages historiques. eventId rend le traitement IDEMPOTENT : un redelivery
+ * RabbitMQ ne crée pas une alerte en double.
+ *
+ * Les erreurs sont PROPAGÉES (au lieu d'être avalées) : Spring AMQP applique
+ * alors la politique de retry puis route le message vers la DLQ.
  */
 @Component
 @RequiredArgsConstructor
@@ -33,32 +41,44 @@ public class AlerteConflitListener {
     @RabbitListener(queues = RabbitMQConfig.CONFLIT_DETECTE_QUEUE)
     @SuppressWarnings("unchecked")
     public void handleConflitDetecte(Map<String, Object> payload) {
-        log.info("📥 Message reçu sur conflit_detecte_queue : {}", payload);
-        try {
-            Long userId = Long.valueOf(payload.get("userId").toString());
-            String routineId = payload.get("routineId").toString();
-            String severity = payload.get("severity").toString();
+        String eventId = payload.get("eventId") == null
+                ? null : payload.get("eventId").toString();
+        String correlationId = payload.get("correlationId") == null
+                ? null : payload.get("correlationId").toString();
+        log.info("📥 Message reçu sur conflit_detecte_queue — eventId={}, correlationId={}",
+                eventId, correlationId);
 
-            // Construction du résumé textuel de chaque conflit
-            List<String> details = new ArrayList<>();
-            List<Map<String, Object>> conflicts =
-                (List<Map<String, Object>>) payload.get("conflicts");
-
-            if (conflicts != null) {
-                for (Map<String, Object> c : conflicts) {
-                    details.add(String.format("%s + %s → %s : %s",
-                        c.get("ingredientA"), c.get("ingredientB"),
-                        c.get("severity"), c.get("recommendation")));
-                }
-            }
-
-            AlerteConflit alerte = new AlerteConflit(
-                null, userId, routineId, severity, details, LocalDateTime.now()
-            );
-            alerteRepository.save(alerte);
-            log.info("✅ AlerteConflit sauvegardée pour userId={}", userId);
-        } catch (Exception e) {
-            log.error("❌ Erreur lors du traitement du message conflit_detecte_queue", e);
+        // Idempotence : protège contre les redeliveries (retry, reconnexion).
+        if (eventId != null && alerteRepository.existsByEventId(eventId)) {
+            log.info("↩️ Événement {} déjà traité — ignored (idempotence)", eventId);
+            return;
         }
+
+        Long userId = Long.valueOf(String.valueOf(payload.get("userId")));
+        String routineId = String.valueOf(payload.get("routineId"));
+        String severity = String.valueOf(payload.get("severity"));
+
+        List<String> details = new ArrayList<>();
+        Object rawConflicts = payload.get("conflicts");
+        if (rawConflicts instanceof List<?> conflicts) {
+            for (Object item : conflicts) {
+                Map<String, Object> conflict = (Map<String, Object>) item;
+                details.add(String.format("%s + %s → %s : %s",
+                        conflict.get("ingredientA"), conflict.get("ingredientB"),
+                        conflict.get("severity"), conflict.get("recommendation")));
+            }
+        }
+
+        AlerteConflit alerte = new AlerteConflit();
+        alerte.setUtilisateurId(userId);
+        alerte.setRoutineId(routineId);
+        alerte.setSeverite(severity);
+        alerte.setDetailsConflits(details);
+        alerte.setDateCreation(LocalDateTime.now());
+        alerte.setEventId(eventId);
+        alerte.setCorrelationId(correlationId);
+
+        alerteRepository.save(alerte);
+        log.info("✅ AlerteConflit sauvegardée — userId={}, eventId={}", userId, eventId);
     }
 }

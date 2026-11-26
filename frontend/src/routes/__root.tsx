@@ -35,7 +35,9 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+// TanStack Router >= 1.168 type `ErrorComponentProps.error` comme `unknown` :
+// accepter `Error` ici casse le typecheck après la montée de dépendances.
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   useEffect(() => {
@@ -79,10 +81,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "SkinBeauty" },
-      { name: "description", content: "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin." },
+      {
+        name: "description",
+        content:
+          "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin.",
+      },
       { name: "author", content: "SkinBeauty" },
       { property: "og:title", content: "SkinBeauty" },
-      { property: "og:description", content: "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin." },
+      {
+        property: "og:description",
+        content:
+          "AI-powered skincare companion. A personalized beauty ritual that evolves with your skin.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },

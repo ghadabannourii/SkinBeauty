@@ -30,9 +30,9 @@ services:
       MYSQL_DATABASE: profil_db
       MYSQL_ROOT_PASSWORD: root
     ports:
-      # Port 3307 sur l'hôte — IMPORTANT : arrêter MySQL dans XAMPP avant de lancer Docker
+      # Port 3308 sur l'hôte — IMPORTANT : arrêter MySQL dans XAMPP avant de lancer Docker
       # Les conteneurs communiquent via mysql:3306 en interne (pas de conflit)
-      - "3307:3306"
+      - "3308:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -79,7 +79,7 @@ services:
     ports:
       - "8099:8099"
     volumes:
-      - ./keycloak/SkinBeautyRealm-realm.json:/opt/keycloak/data/import/SkinBeautyRealm-realm.json:ro
+      - ./backend/keycloak/SkinBeautyRealm-realm.json:/opt/keycloak/data/import/SkinBeautyRealm-realm.json:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8099/health/ready || exit 1"]
       interval: 30s
@@ -92,7 +92,7 @@ services:
   # ═══════════════════════════════════════
 
   eureka-server:
-    build: ./eureka-server
+    build: ./backend/eureka-server
     container_name: skinbeauty-eureka
     ports:
       - "8761:8761"
@@ -106,7 +106,7 @@ services:
       start_period: 30s
 
   config-server:
-    build: ./config-server
+    build: ./backend/config-server
     container_name: skinbeauty-config
     ports:
       - "8888:8888"
@@ -127,7 +127,7 @@ services:
   # ═══════════════════════════════════════
 
   profil-ms:
-    build: ./profil-ms
+    build: ./backend/profil-ms
     container_name: skinbeauty-profil
     ports:
       - "8081:8081"
@@ -153,7 +153,7 @@ services:
         condition: service_healthy
 
   routine-ms:
-    build: ./routine-ms
+    build: ./backend/routine-ms
     container_name: skinbeauty-routine
     ports:
       - "3001:3001"
@@ -163,7 +163,11 @@ services:
       - EUREKA_HOST=eureka-server
       - EUREKA_PORT=8761
       - RABBITMQ_URI=amqp://guest:guest@rabbitmq:5672
+      # Résolution d'identité : routine-ms valide le JWT via profil-ms (/api/v1/me)
+      - PROFIL_MS_URL=http://profil-ms:8081
       - SERVICE_NAME=ROUTINE-MS
+      - SERVICE_HOST=routine-ms
+      - SERVICE_IP=routine-ms
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -177,7 +181,7 @@ services:
   # ═══════════════════════════════════════
 
   gateway:
-    build: ./gateway
+    build: ./backend/gateway
     container_name: skinbeauty-gateway
     ports:
       - "9999:9999"
@@ -207,7 +211,7 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./backend/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -230,12 +234,74 @@ services:
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./backend/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./backend/monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
     depends_on:
       - prometheus
 
 # ═══════════════════════════════════════
+  # ---- FRONTEND SERVICE ----
+  frontend:
+    build: ./frontend
+    container_name: skinbeauty-frontend
+    ports: ["8083:3000"]
+    environment:
+      - PROFIL_API_TARGET=http://profil-ms:8081
+      - ROUTINE_API_TARGET=http://routine-ms:3001
+      - KEYCLOAK_TARGET=http://keycloak:8099
+    restart: unless-stopped
+
+  # ═══════════════════════════════════════
+  # AI — PROFIL OPTIONNEL (`--profile ai`)
+  # Démarrage : docker compose --profile ai up --build
+  # ChromaDB est EMBARQUÉ dans ai-service via PersistentClient : la
+  # persistance est assurée par le volume `chroma_data`, pas par un 3e
+  # conteneur réseau. Le service fonctionne en mode dégradé sans Ollama.
+  # ═══════════════════════════════════════
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: skinbeauty-ollama
+    profiles: ["ai"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  ai-service:
+    build: ./ai-service
+    container_name: skinbeauty-ai
+    profiles: ["ai"]
+    ports:
+      - "8000:8000"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_ENABLED=true
+      - CHROMA_ENABLED=true
+      - CHROMA_PERSIST_DIR=/data/chroma
+      - AI_AUTH_ENABLED=true
+      - AI_JWT_ALGORITHM=RS256
+      - AI_JWT_ISSUER=http://keycloak:8099/realms/SkinBeautyRealm
+      - AI_JWKS_URL=http://keycloak:8099/realms/SkinBeautyRealm/protocol/openid-connect/certs
+      - AI_ENVIRONMENT=dev
+    volumes:
+      - chroma_data:/data/chroma
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ai/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
 # VOLUMES persistants
 # ═══════════════════════════════════════
 volumes:
@@ -243,3 +309,5 @@ volumes:
   mongo_data:
   prometheus_data:
   grafana_data:
+  ollama_data:
+  chroma_data:

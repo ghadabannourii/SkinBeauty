@@ -11,8 +11,9 @@
 import { getAccessToken } from "./keycloak";
 
 // URL de base selon l'environnement
-const PROFIL_BASE = import.meta.env.VITE_PROFIL_API_URL ?? "http://localhost:8081";
-const ROUTINE_BASE = import.meta.env.VITE_ROUTINE_API_URL ?? "http://localhost:3001";
+// Si vide → on utilise des chemins relatifs (proxy Vite en dev)
+const PROFIL_BASE = import.meta.env.VITE_PROFIL_API_URL ?? "";
+const ROUTINE_BASE = import.meta.env.VITE_ROUTINE_API_URL ?? "";
 
 // ─── Types miroir des entités backend ────────────────────────────────────────
 
@@ -22,6 +23,8 @@ export interface Utilisateur {
   prenom: string;
   email: string;
   typePeau: string;
+  keycloakSubject?: string;
+  lastUpdatedAt?: string;
 }
 
 export interface AnalyseCutanee {
@@ -39,7 +42,24 @@ export interface AlerteConflit {
   routineId: string;
   severite: string;
   detailsConflits: string[];
-  dateAlerte: string;
+  /** Champ réel sérialisé par profil-ms (AlerteConflit.dateCreation). */
+  dateCreation: string;
+  /** Ancien alias rencontré dans les fixtures historiques — toléré à l'affichage. */
+  dateAlerte?: string;
+}
+
+/**
+ * Formate la date d'une alerte sans afficher « Invalid Date ».
+ * profil-ms renvoie `dateCreation` ; garder `dateAlerte` en repli évite de
+ * casser les anciennes réponses/documents qui utilisaient cet alias.
+ */
+export function formatAlerteDate(alerte: Pick<AlerteConflit, "dateCreation" | "dateAlerte">): string {
+  const raw = [alerte.dateCreation, alerte.dateAlerte].find(
+    (value) => typeof value === "string" && value.trim() !== "",
+  );
+  if (!raw) return "—";
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString("fr-FR");
 }
 
 export interface RoutineStep {
@@ -90,8 +110,50 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
     const text = await res.text().catch(() => res.statusText);
     throw new Error(`${res.status}: ${text}`);
   }
-  return res.json();
+  // Les endpoints DELETE / PUT peuvent répondre 204 (ou un corps vide) :
+  // res.json() leverait une SyntaxError alors que l'opération a réussi.
+  if (res.status === 204) return undefined as T;
+  const body = await res.text();
+  return body ? (JSON.parse(body) as T) : (undefined as T);
 }
+
+/** Variante texte authentifiée (config-server /welcome renvoie du texte brut). */
+async function apiFetchText(url: string, options?: RequestInit): Promise<string> {
+  const token = await getAccessToken();
+  const headers: Record<string, string> = {
+    ...(options?.headers as Record<string, string>),
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { ...options, headers });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(`${res.status}: ${text}`);
+  }
+  return res.text();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// IDENTITÉ COURANTE (/api/v1/me) — remplace l'ancien matching par préfixe d'email
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export const meApi = {
+  /** Profil lié au « sub » du JWT. Aucun userId n'est transmis par le client. */
+  getProfile: () => apiFetch<Utilisateur>(`${PROFIL_BASE}/api/v1/me/profile`),
+
+  /** Liaison JIT idempotente (migration non destructive des lignes existantes). */
+  createOrLink: (typePeau: string, nom?: string, prenom?: string) =>
+    apiFetch<Utilisateur>(`${PROFIL_BASE}/api/v1/me/profile`, {
+      method: "POST",
+      body: JSON.stringify({ typePeau, nom, prenom }),
+    }),
+
+  updateProfile: (patch: Partial<Pick<Utilisateur, "nom" | "prenom" | "typePeau">>) =>
+    apiFetch<Utilisateur>(`${PROFIL_BASE}/api/v1/me/profile`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // UTILISATEURS (profil-ms)
@@ -118,9 +180,8 @@ export const utilisateurApi = {
       body: JSON.stringify(u),
     }),
 
-  /** Supprimer un utilisateur */
-  delete: (id: number) =>
-    fetch(`${PROFIL_BASE}/utilisateurs/${id}`, { method: "DELETE" }),
+  /** Supprimer un utilisateur (JWT injecté comme pour tous les appels) */
+  delete: (id: number) => apiFetch<void>(`${PROFIL_BASE}/utilisateurs/${id}`, { method: "DELETE" }),
 
   /** Mettre à jour le type de peau + publish sur profil_maj_queue */
   updateTypePeau: (id: number, typePeau: string) =>
@@ -130,12 +191,10 @@ export const utilisateurApi = {
     }),
 
   /** Récupère la routine via Feign (appel synchrone profil-ms → routine-ms) */
-  getRoutine: (id: number) =>
-    apiFetch<Routine>(`${PROFIL_BASE}/utilisateurs/${id}/routine`),
+  getRoutine: (id: number) => apiFetch<Routine>(`${PROFIL_BASE}/utilisateurs/${id}/routine`),
 
   /** Récupère les conflits via Feign */
-  getConflits: (id: number) =>
-    apiFetch<Conflict[]>(`${PROFIL_BASE}/utilisateurs/${id}/conflits`),
+  getConflits: (id: number) => apiFetch<Conflict[]>(`${PROFIL_BASE}/utilisateurs/${id}/conflits`),
 
   /** Régénère la routine via Feign */
   regenererRoutine: (id: number) =>
@@ -157,10 +216,22 @@ export const analyseApi = {
     apiFetch<AnalyseCutanee[]>(`${PROFIL_BASE}/analyses/utilisateur/${userId}`),
 
   /** Créer une analyse + publish sur analyse_terminee_queue */
-  create: (analyse: { utilisateur: { id: number }; score: number; ageReel: number; agePeau: number; dateAnalyse: string }) =>
+  create: (analyse: {
+    utilisateur: { id: number };
+    score: number;
+    ageReel: number;
+    agePeau: number;
+    dateAnalyse: string;
+  }) =>
     apiFetch<AnalyseCutanee>(`${PROFIL_BASE}/analyses`, {
       method: "POST",
       body: JSON.stringify(analyse),
+    }),
+
+  /** Supprimer une analyse */
+  delete: (id: number) =>
+    apiFetch<void>(`${PROFIL_BASE}/analyses/${id}`, {
+      method: "DELETE",
     }),
 };
 
@@ -184,8 +255,7 @@ export const routineApi = {
 
   getById: (id: string) => apiFetch<Routine>(`${ROUTINE_BASE}/routines/${id}`),
 
-  getByUserId: (userId: number) =>
-    apiFetch<Routine>(`${ROUTINE_BASE}/routines/user/${userId}`),
+  getByUserId: (userId: number) => apiFetch<Routine>(`${ROUTINE_BASE}/routines/user/${userId}`),
 
   getConflicts: (userId: number) =>
     apiFetch<Conflict[]>(`${ROUTINE_BASE}/routines/user/${userId}/conflicts`),
@@ -202,6 +272,13 @@ export const routineApi = {
       body: JSON.stringify(payload),
     }),
 
+  /** Mettre à jour les étapes AM ou PM + recalcul des conflits */
+  updateSteps: (userId: number, period: "AM" | "PM", steps: RoutineStep[]) =>
+    apiFetch<Routine>(`${ROUTINE_BASE}/routines/user/${userId}/steps`, {
+      method: "PUT",
+      body: JSON.stringify({ period, steps }),
+    }),
+
   delete: (userId: number) =>
     apiFetch<{ message: string }>(`${ROUTINE_BASE}/routines/user/${userId}`, {
       method: "DELETE",
@@ -215,5 +292,5 @@ export const routineApi = {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export const configApi = {
-  getWelcome: () => fetch(`${PROFIL_BASE}/welcome`).then((r) => r.text()),
+  getWelcome: () => apiFetchText(`${PROFIL_BASE}/welcome`),
 };

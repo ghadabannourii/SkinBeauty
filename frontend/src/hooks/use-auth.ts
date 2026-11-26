@@ -1,0 +1,110 @@
+/**
+ * Hook d'authentification — identité dérivée du « sub » Keycloak.
+ *
+ * L'ancienne version chargeait TOUS les utilisateurs et devinait lequel
+ * correspondait au préfixe de l'email du token. C'était une usurpation
+ * d'identité possible (deux comptes peuvent partager un préfixe).
+ *
+ * Désormais : GET /api/v1/me/profile. Aucun userId n'est deviné côté client.
+ * Si aucun profil n'est lié, `needsOnboarding = true` : le parcours d'accueil
+ * (phase 7) appellera meApi.createOrLink(typePeau) avec un choix explicite.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { getUserRoles, isAuthenticated, logout as keycloakLogout } from "@/lib/keycloak";
+import { meApi } from "@/lib/api";
+import type { Utilisateur } from "@/lib/api";
+
+export interface AuthState {
+  isLoggedIn: boolean;
+  isAdmin: boolean;
+  currentUser: Utilisateur | null;
+  /** Vrai si le JWT est valide mais aucun profil n'est lié à son « sub ». */
+  needsOnboarding: boolean;
+  loading: boolean;
+  /** Liaison JIT avec un type Fitzpatrick choisi explicitement par l'utilisateur. */
+  linkProfile: (typePeau: string, nom?: string, prenom?: string) => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+export function useAuth(): AuthState {
+  const [state, setState] = useState<AuthState>({
+    isLoggedIn: false,
+    isAdmin: false,
+    currentUser: null,
+    needsOnboarding: false,
+    loading: true,
+    linkProfile: async () => {},
+    logout: async () => {},
+  });
+
+  const refresh = useCallback(async () => {
+    const loggedIn = isAuthenticated();
+    if (!loggedIn) {
+      setState((prev) => ({
+        ...prev,
+        isLoggedIn: false,
+        isAdmin: false,
+        currentUser: null,
+        needsOnboarding: false,
+        loading: false,
+      }));
+      return;
+    }
+
+    const admin = getUserRoles().includes("admin");
+    try {
+      const profile = await meApi.getProfile();
+      setState((prev) => ({
+        ...prev,
+        isLoggedIn: true,
+        isAdmin: admin,
+        currentUser: profile,
+        needsOnboarding: false,
+        loading: false,
+      }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const nonLie = message.startsWith("404");
+      setState((prev) => ({
+        ...prev,
+        isLoggedIn: true,
+        isAdmin: admin,
+        currentUser: null,
+        needsOnboarding: nonLie,
+        loading: false,
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void refresh().then(() => {
+      if (cancelled) return;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh]);
+
+  const linkProfile = useCallback(async (typePeau: string, nom?: string, prenom?: string) => {
+    const profile = await meApi.createOrLink(typePeau, nom, prenom);
+    setState((prev) => ({
+      ...prev,
+      currentUser: profile,
+      needsOnboarding: false,
+    }));
+  }, []);
+
+  const logout = useCallback(async () => {
+    await keycloakLogout();
+    setState((prev) => ({
+      ...prev,
+      isLoggedIn: false,
+      isAdmin: false,
+      currentUser: null,
+      needsOnboarding: false,
+    }));
+  }, []);
+
+  return { ...state, linkProfile, logout };
+}

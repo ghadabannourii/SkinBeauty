@@ -24,7 +24,12 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
  * ── Politique d'accès ─────────────────────────────────────────────────────
  *   - /actuator/**, /eureka/** → public (monitoring interne)
  *   - GET sur les ressources   → ROLE_user ou ROLE_admin
- *   - POST/PUT/DELETE          → ROLE_admin uniquement
+ *   - CRUD utilisateurs        → ROLE_admin uniquement
+ *   - Sous-ressources appartenant à l'utilisateur connecté
+ *     (type-peau, routine/regenerer) → ROLE_user ou ROLE_admin ; l'ownership
+ *     est vérifiée dans profil-ms à partir du claim « sub »
+ *   - POST /analyses           → ROLE_user ou ROLE_admin (profil-ms vérifie
+ *                                l'appartenance depuis le claim « sub »)
  *   - Tout le reste            → authentifié (token JWT valide)
  */
 @Configuration
@@ -69,12 +74,26 @@ public class SecurityConfig {
                 .pathMatchers(HttpMethod.GET, "/welcome").hasAnyRole("user", "admin")
                 .pathMatchers(HttpMethod.GET, "/health").hasAnyRole("user", "admin")
 
-                // ── Écriture : rôle admin requis ───────────────────────────
-                // Seuls les admins peuvent créer/modifier/supprimer
+                // ── Sous-ressources personnelles : le propriétaire peut agir ─
+                // Ces chemins sont plus spécifiques que les règles CRUD ci-dessous.
+                // profil-ms applique assertOwnership(jwt, id) : un user ne peut
+                // modifier que SON type de peau / SA routine.
+                .pathMatchers(HttpMethod.PUT, "/utilisateurs/*/type-peau")
+                    .hasAnyRole("user", "admin")
+                .pathMatchers(HttpMethod.POST, "/utilisateurs/*/routine/regenerer")
+                    .hasAnyRole("user", "admin")
+
+                // ── Écriture : rôle admin requis pour l'annuaire ──────────
                 .pathMatchers(HttpMethod.POST, "/utilisateurs/**").hasRole("admin")
                 .pathMatchers(HttpMethod.PUT, "/utilisateurs/**").hasRole("admin")
                 .pathMatchers(HttpMethod.DELETE, "/utilisateurs/**").hasRole("admin")
-                .pathMatchers(HttpMethod.POST, "/analyses/**").hasRole("admin")
+
+                // Chaque utilisateur peut créer SA propre analyse : l'ownership
+                // est vérifiée côté profil-ms à partir du « sub » du JWT.
+                .pathMatchers(HttpMethod.POST, "/analyses/**").hasAnyRole("user", "admin")
+                // Chaque utilisateur peut supprimer SES analyses ; profil-ms
+                // vérifie l'appartenance à partir du « sub » du JWT.
+                .pathMatchers(HttpMethod.DELETE, "/analyses/**").hasAnyRole("user", "admin")
 
                 // Génération de routine : user peut déclencher sur lui-même
                 .pathMatchers(HttpMethod.POST, "/routines/**").hasAnyRole("user", "admin")

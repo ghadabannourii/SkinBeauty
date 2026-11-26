@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.chroma/
+.env
+.env.*
+!.env.example
+tests/
+*.log
+.DS_Store

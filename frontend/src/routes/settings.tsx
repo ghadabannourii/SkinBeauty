@@ -1,11 +1,56 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { utilisateurApi } from "@/lib/api";
-import { Save, Loader2 } from "lucide-react";
+import { utilisateurApi, type Utilisateur } from "@/lib/api";
+import {
+  BEAUTY_GOALS as goals,
+  SKIN_TYPES as skinTypes,
+  readPreferences,
+  writePreferences,
+  type BeautyGoal,
+  type SkinType,
+} from "@/lib/preferences";
+import { Save, Loader2, Plus, Trash2, Edit3, UserPlus } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import * as z from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -18,41 +63,286 @@ export const Route = createFileRoute("/settings")({
 });
 
 const fitzpatrickTypes = ["I", "II", "III", "IV", "V", "VI"] as const;
-const skinTypes = ["Dry", "Combination", "Oily", "Sensitive", "Normal"] as const;
-const goals = ["Hydration", "Brightening", "Anti-aging", "Acne care", "Even tone", "Glow"] as const;
+
+// ═════════════════════════════════════════════════════════════════════
+// SCHEMAS DE VALIDATION
+// ═════════════════════════════════════════════════════════════════════
+
+const userSchema = z.object({
+  nom: z.string().min(2, "Le nom est requis"),
+  prenom: z.string().min(2, "Le prénom est requis"),
+  email: z.string().email("Email invalide"),
+  typePeau: z.enum(["I", "II", "III", "IV", "V", "VI"]),
+});
+
+type UserFormValues = z.infer<typeof userSchema>;
+
+// ═════════════════════════════════════════════════════════════════════
+// COMPOSANT FORMULAIRE UTILISATEUR (Modal)
+// ═════════════════════════════════════════════════════════════════════
+
+function UserFormDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+  editingUser,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (values: UserFormValues) => void;
+  editingUser: Utilisateur | null;
+}) {
+  const form = useForm<UserFormValues>({
+    resolver: zodResolver(userSchema),
+    defaultValues: {
+      nom: editingUser?.nom ?? "",
+      prenom: editingUser?.prenom ?? "",
+      email: editingUser?.email ?? "",
+      typePeau: (editingUser?.typePeau as "I" | "II" | "III" | "IV" | "V" | "VI") ?? "I",
+    },
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {editingUser ? "Modifier l'utilisateur" : "Créer un utilisateur"}
+          </DialogTitle>
+          <DialogDescription>
+            {editingUser
+              ? `Modifiez les informations de ${editingUser.prenom} ${editingUser.nom}`
+              : "Ajoutez un nouvel utilisateur au système SkinBeauty"}
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <FormField
+              control={form.control}
+              name="nom"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Nom</FormLabel>
+                  <FormControl>
+                    <Input {...field} placeholder="Nom" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="prenom"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Prénom</FormLabel>
+                  <FormControl>
+                    <Input {...field} placeholder="Prénom" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Email</FormLabel>
+                  <FormControl>
+                    <Input {...field} type="email" placeholder="prenom@exemple.com" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="typePeau"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Type de peau (Fitzpatrick)</FormLabel>
+                  <FormControl>
+                    <Select onValueChange={(value) => field.onChange(value)}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Sélectionner" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {fitzpatrickTypes.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            Type {t}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Annuler
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? (
+                  <Loader2 className="size-3 animate-spin mr-2" />
+                ) : null}
+                {editingUser ? "Enregistrer les modifications" : "Créer l'utilisateur"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// PAGE SETTINGS
+// ═════════════════════════════════════════════════════════════════════
 
 function Settings() {
-  const [name, setName] = useState("Elena Rose");
-  const [skin, setSkin] = useState<(typeof skinTypes)[number]>("Combination");
-  const [picked, setPicked] = useState<string[]>(["Hydration", "Glow"]);
-  const [selectedUserId, setSelectedUserId] = useState<number>(1);
+  const [name, setName] = useState("");
+  const [skin, setSkin] = useState<SkinType>("Combination");
+  const [picked, setPicked] = useState<BeautyGoal[]>(["Hydration", "Glow"]);
+  // Aucun utilisateur implicite : l'identité doit être résolue depuis Keycloak.
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [selectedFitzpatrick, setSelectedFitzpatrick] = useState<string>("I");
   const queryClient = useQueryClient();
+  const { isAdmin, currentUser, loading: authLoading } = useAuth();
 
-  const togglePick = (g: string) =>
-    setPicked((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
+  // ═══════ GESTION UTILISATEURS (TABLEAU) ═══════
+  const [userDialogOpen, setUserDialogOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<{
+    id: number;
+    nom: string;
+    prenom: string;
+    email: string;
+    typePeau: string;
+  } | null>(null);
 
-  // ── Données backend ────────────────────────────────────────────────────────
-  const { data: utilisateurs = [] } = useQuery({
+  const { data: utilisateurs = [], isLoading: loadingUsers } = useQuery({
     queryKey: ["utilisateurs"],
     queryFn: utilisateurApi.getAll,
     retry: 1,
+    enabled: isAdmin,
   });
 
-  // Initialiser la sélection avec le premier utilisateur
+  // Create / Update user mutation
+  const saveUserMutation = useMutation({
+    mutationFn: async (values: UserFormValues) => {
+      if (editingUser) {
+        return utilisateurApi.update(editingUser.id, {
+          nom: values.nom,
+          prenom: values.prenom,
+          email: values.email,
+          typePeau: values.typePeau,
+        });
+      }
+      return utilisateurApi.create({
+        nom: values.nom,
+        prenom: values.prenom,
+        email: values.email,
+        typePeau: values.typePeau,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["utilisateurs"] });
+      setUserDialogOpen(false);
+      setEditingUser(null);
+      toast.success(editingUser ? "Utilisateur modifié ✨" : "Utilisateur créé ✨");
+    },
+    onError: (err: Error) => {
+      toast.error(`Erreur : ${err.message}`);
+    },
+  });
+
+  // Delete user mutation
+  const deleteUserMutation = useMutation({
+    mutationFn: (id: number) => utilisateurApi.delete(id),
+    onSuccess: (_, id) => {
+      queryClient.invalidateQueries({ queryKey: ["utilisateurs"] });
+      if (selectedUserId === id) {
+        setSelectedUserId(utilisateurs[0]?.id ?? 1);
+      }
+      toast.success("Utilisateur supprimé 🗑️");
+    },
+    onError: (err: Error) => {
+      toast.error(`Erreur : ${err.message}`);
+    },
+  });
+
+  const handleSaveUser = (values: UserFormValues) => {
+    saveUserMutation.mutate(values);
+  };
+
+  const handleEditUser = (u: {
+    id: number;
+    nom: string;
+    prenom: string;
+    email: string;
+    typePeau: string;
+  }) => {
+    setEditingUser(u);
+    setUserDialogOpen(true);
+  };
+
+  const handleDeleteUser = (id: number, nom: string, prenom: string) => {
+    if (window.confirm(`Supprimer l'utilisateur ${prenom} ${nom} ?`)) {
+      deleteUserMutation.mutate(id);
+    }
+  };
+
+  // ═══════ INITIALISATION ═══════
+  useEffect(() => {
+    if (!authLoading && currentUser) {
+      setSelectedUserId(currentUser.id);
+      setSelectedFitzpatrick(currentUser.typePeau);
+      // Le nom vient du profil Keycloak ; les préférences d'interface sont
+      // restaurées par compte depuis le stockage local du navigateur.
+      const prefs = readPreferences(currentUser.id, {
+        name: `${currentUser.prenom} ${currentUser.nom}`.trim(),
+        skin: "Combination",
+        picked: ["Hydration", "Glow"],
+      });
+      setName(prefs.name);
+      setSkin(prefs.skin);
+      setPicked(prefs.picked);
+    }
+  }, [authLoading, currentUser]);
+
   const firstUser = utilisateurs[0];
   const effectiveFitzpatrick = selectedFitzpatrick || firstUser?.typePeau || "I";
 
+  const togglePick = (g: BeautyGoal) =>
+    setPicked((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
+
+  // ═══════ MISE À JOUR TYPE FITZPATRICK ═══════
   const updateTypePeauMutation = useMutation({
-    mutationFn: () => utilisateurApi.updateTypePeau(selectedUserId || firstUser?.id || 1, effectiveFitzpatrick),
+    mutationFn: () => {
+      if (selectedUserId === null) {
+        throw new Error("Identité utilisateur non résolue — reconnectez-vous");
+      }
+      return utilisateurApi.updateTypePeau(selectedUserId, effectiveFitzpatrick);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["utilisateurs"] });
-      toast.success(`Type de peau mis à jour → ${effectiveFitzpatrick} ✨ (message envoyé sur profil_maj_queue)`);
+      toast.success(
+        `Type de peau mis à jour → ${effectiveFitzpatrick} ✨ (message envoyé sur profil_maj_queue)`,
+      );
     },
     onError: (err: Error) => toast.error(`Erreur : ${err.message}`),
   });
 
-  const save = () => toast.success("Vos préférences ont été sauvegardées 💖");
+  const save = () => {
+    if (!currentUser) {
+      toast.error("Connectez-vous pour sauvegarder vos préférences");
+      return;
+    }
+    writePreferences(currentUser.id, { name, skin, picked });
+    toast.success("Préférences sauvegardées sur cet appareil pour votre compte 💖");
+  };
 
   const selectedUser = utilisateurs.find((u) => u.id === selectedUserId);
 
@@ -64,19 +354,120 @@ function Settings() {
         <p className="text-muted-foreground mt-2">Gently tune your ritual.</p>
       </header>
 
+      {/* ═══════ SECTION GESTION UTILISATEURS (ADMIN) ═══════ */}
+      {isAdmin && (
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-12 p-8 rounded-[32px] glass shadow-soft border border-border"
+        >
+          <div className="flex flex-col md:flex-row justify-between items-end md:items-center gap-4 mb-6">
+            <div>
+              <h2 className="font-serif text-2xl">Gestion des utilisateurs</h2>
+              <p className="text-sm text-muted-foreground">
+                {utilisateurs.length} utilisateur(s) enregistré(s)
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                onClick={() => {
+                  setEditingUser(null);
+                  setUserDialogOpen(true);
+                }}
+              >
+                <UserPlus className="size-4 mr-2" />
+                Nouvel utilisateur
+              </Button>
+            </div>
+          </div>
+
+          {loadingUsers ? (
+            <div className="flex items-center justify-center py-8 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin mr-2" />
+              Chargement des utilisateurs...
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nom</TableHead>
+                    <TableHead>Prénom</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Type de peau</TableHead>
+                    <TableHead className="text-center">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {utilisateurs.map((u) => (
+                    <TableRow key={u.id}>
+                      <TableCell>{u.nom}</TableCell>
+                      <TableCell>{u.prenom}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{u.email}</TableCell>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-foreground/10 text-xs font-mono border border-border/50">
+                          Type {u.typePeau}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <div className="flex justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Modifier ${u.prenom} ${u.nom}`}
+                            title={`Modifier ${u.prenom} ${u.nom}`}
+                            onClick={() => handleEditUser(u)}
+                          >
+                            <Edit3 className="size-3" />
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            aria-label={`Supprimer ${u.prenom} ${u.nom}`}
+                            title={`Supprimer ${u.prenom} ${u.nom}`}
+                            onClick={() => handleDeleteUser(u.id, u.nom, u.prenom)}
+                          >
+                            <Trash2 className="size-3" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </motion.section>
+      )}
+
+      {/* ═══════ SECTION PROFIL & PRÉFÉRENCES ═══════ */}
       <div className="grid lg:grid-cols-3 gap-6">
-        <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="lg:col-span-2 p-8 rounded-[32px] glass shadow-soft space-y-6">
-          <h2 className="font-serif text-2xl">Profil</h2>
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="lg:col-span-2 p-8 rounded-[32px] glass shadow-soft space-y-6"
+        >
+          <div>
+            <h2 className="font-serif text-2xl">Profil</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Ces réglages d'interface sont enregistrés sur cet appareil, séparément pour chaque
+              compte. Le nom est initialisé depuis votre profil Keycloak.
+            </p>
+          </div>
           <Field label="Display name" value={name} onChange={(e) => setName(e.target.value)} />
           <div>
-            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-3">Skin type (interface)</p>
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-3">
+              Skin type (interface)
+            </p>
             <div className="flex flex-wrap gap-2">
               {skinTypes.map((t) => (
                 <button
                   key={t}
                   onClick={() => setSkin(t)}
                   className={`px-4 py-2 rounded-full text-xs font-medium tracking-wide transition-all ${
-                    skin === t ? "bg-primary text-primary-foreground shadow-glow" : "bg-white/60 dark:bg-white/5 hover:bg-white"
+                    skin === t
+                      ? "bg-primary text-primary-foreground shadow-glow"
+                      : "bg-white/60 dark:bg-white/5 hover:bg-white"
                   }`}
                 >
                   {t}
@@ -86,7 +477,9 @@ function Settings() {
           </div>
 
           <div>
-            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-3">Objectifs beauté</p>
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-3">
+              Objectifs beauté
+            </p>
             <div className="flex flex-wrap gap-2">
               {goals.map((g) => {
                 const on = picked.includes(g);
@@ -95,7 +488,9 @@ function Settings() {
                     key={g}
                     onClick={() => togglePick(g)}
                     className={`px-4 py-2 rounded-full text-xs font-medium tracking-wide transition-all ${
-                      on ? "bg-foreground text-background" : "bg-white/60 dark:bg-white/5 hover:bg-white"
+                      on
+                        ? "bg-foreground text-background"
+                        : "bg-white/60 dark:bg-white/5 hover:bg-white"
                     }`}
                   >
                     {g}
@@ -105,56 +500,83 @@ function Settings() {
             </div>
           </div>
 
-          <button onClick={save} className="mt-2 px-8 py-3 rounded-full bg-primary text-primary-foreground font-medium shadow-glow hover:scale-[1.02] active:scale-95 transition-all">
+          <button
+            onClick={save}
+            className="mt-2 px-8 py-3 rounded-full bg-primary text-primary-foreground font-medium shadow-glow hover:scale-[1.02] active:scale-95 transition-all"
+          >
             Sauvegarder ✨
           </button>
         </motion.section>
 
-        <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="p-8 rounded-[32px] glass shadow-soft space-y-6">
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="p-8 rounded-[32px] glass shadow-soft space-y-6"
+        >
           <h2 className="font-serif text-2xl">Thème</h2>
-          <p className="text-sm text-muted-foreground">Basculez entre lumière douce et aura du soir. Utilisez la lune dans la navbar.</p>
+          <p className="text-sm text-muted-foreground">
+            Basculez entre lumière douce et aura du soir. Utilisez la lune dans la navbar.
+          </p>
           <div className="p-5 rounded-2xl gradient-aura animate-shimmer text-center">
-            <p className="font-serif italic text-lg">"La beauté est une pratique quotidienne et silencieuse."</p>
+            <p className="font-serif italic text-lg">
+              "La beauté est une pratique quotidienne et silencieuse."
+            </p>
           </div>
         </motion.section>
       </div>
 
-      {/* Section backend : mise à jour du type Fitzpatrick */}
+      {/* ═══════ SECTION TYPE FITZPATRICK ═══════ */}
       {utilisateurs.length > 0 && (
         <motion.section
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
-          className="mt-8 p-8 rounded-[32px] glass shadow-soft"
+          className="mt-8 p-8 rounded-[32px] glass shadow-soft border border-border"
         >
-          <h2 className="font-serif text-2xl mb-2">Mise à jour du type Fitzpatrick</h2>
-          <p className="text-sm text-muted-foreground mb-6">
-            Met à jour le type de peau en base MySQL et publie automatiquement sur{" "}
-            <code className="bg-foreground/10 px-1 rounded">profil_maj_queue</code> →
-            routine-ms réajuste l'écran solaire (SPF50 vs SPF30).
-          </p>
+          <div className="flex justify-between items-start mb-6">
+            <div>
+              <h2 className="font-serif text-2xl mb-2">Mise à jour du type Fitzpatrick</h2>
+              <p className="text-sm text-muted-foreground">
+                Met à jour le type de peau en base MySQL et publie automatiquement sur{" "}
+                <code className="bg-foreground/10 px-1 rounded">profil_maj_queue</code> → routine-ms
+                réajuste l'écran solaire (SPF50 vs SPF30).
+              </p>
+            </div>
+          </div>
 
           {/* Sélecteur utilisateur */}
-          <div className="mb-4">
-            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-2">Utilisateur</p>
-            <div className="flex flex-wrap gap-2">
-              {utilisateurs.map((u) => (
-                <button
-                  key={u.id}
-                  onClick={() => {
-                    setSelectedUserId(u.id);
-                    setSelectedFitzpatrick(u.typePeau);
-                  }}
-                  className={`px-4 py-2 rounded-full text-xs font-medium border transition-all ${
-                    selectedUserId === u.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "border-border text-muted-foreground hover:border-foreground/40"
-                  }`}
-                >
-                  {u.prenom} {u.nom} — Type actuel : {u.typePeau}
-                </button>
-              ))}
-            </div>
+          <div className="mb-6">
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-2">
+              Utilisateur
+            </p>
+            {isAdmin ? (
+              <div className="flex flex-wrap gap-2">
+                {utilisateurs.map((u) => (
+                  <button
+                    key={u.id}
+                    onClick={() => {
+                      setSelectedUserId(u.id);
+                      setSelectedFitzpatrick(u.typePeau);
+                    }}
+                    className={`px-4 py-2 rounded-full text-xs font-medium border transition-all ${
+                      selectedUserId === u.id
+                        ? "bg-foreground text-background border-foreground"
+                        : "border-border text-muted-foreground hover:border-foreground/40"
+                    }`}
+                  >
+                    {u.prenom} {u.nom} — Type actuel : {u.typePeau}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-foreground font-medium">
+                {selectedUser ? `${selectedUser.prenom} ${selectedUser.nom}` : "—"}
+                <span className="ml-2 text-xs text-muted-foreground">
+                  (Type actuel : {selectedUser?.typePeau})
+                </span>
+              </p>
+            )}
           </div>
 
           {/* Sélecteur Fitzpatrick */}
@@ -181,7 +603,11 @@ function Settings() {
 
           <button
             onClick={() => updateTypePeauMutation.mutate()}
-            disabled={updateTypePeauMutation.isPending || !selectedUser || selectedUser.typePeau === selectedFitzpatrick}
+            disabled={
+              updateTypePeauMutation.isPending ||
+              !selectedUser ||
+              selectedUser.typePeau === selectedFitzpatrick
+            }
             className="flex items-center gap-2 px-6 py-3 bg-foreground text-background rounded-full text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
           >
             {updateTypePeauMutation.isPending ? (
@@ -193,14 +619,27 @@ function Settings() {
           </button>
         </motion.section>
       )}
+
+      {/* Modal création/modification utilisateur */}
+      <UserFormDialog
+        open={userDialogOpen}
+        onOpenChange={setUserDialogOpen}
+        onSubmit={handleSaveUser}
+        editingUser={editingUser}
+      />
     </AppShell>
   );
 }
 
-function Field({ label, ...rest }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+function Field({
+  label,
+  ...rest
+}: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block">
-      <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground">{label}</span>
+      <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground">
+        {label}
+      </span>
       <input
         {...rest}
         className="mt-1.5 w-full px-4 py-3 rounded-2xl bg-white/70 dark:bg-white/5 border border-border focus:outline-none focus:border-rose focus:shadow-[0_0_0_4px_oklch(0.83_0.14_5/0.15)] transition-all"
