@@ -4,7 +4,7 @@ import { Droplet, Sparkles, Sun, Moon, RefreshCw, AlertTriangle } from "lucide-r
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { GlowRing } from "@/components/skin-beauty/GlowRing";
 import { useQuery } from "@tanstack/react-query";
-import { analyseApi, alerteApi } from "@/lib/api";
+import { analyseApi, alerteApi, formatAlerteDate } from "@/lib/api";
 
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -207,7 +207,7 @@ function Dashboard() {
                       </ul>
                     </TableCell>
                     <TableCell className="text-center text-xs text-muted-foreground">
-                      {new Date(a.dateAlerte).toLocaleString("fr-FR")}
+                      {formatAlerteDate(a)}
                     </TableCell>
                   </TableRow>
                 ))}

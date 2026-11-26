@@ -8,6 +8,7 @@ import time
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from app.core.config import Settings
 from app.core.security import configure_jwks_fetcher
 
 
@@ -26,6 +27,24 @@ async def test_missing_authorization_header(make_client, auth_settings):
 
 async def test_malformed_token_rejected(make_client, auth_settings):
     client = make_client(auth_settings, headers={"Authorization": "Bearer not-a-jwt"})
+    response = await client.get("/api/v1/ai/conversations")
+    assert response.status_code == 401
+    assert envelope(response)["code"] == "UNAUTHENTICATED"
+
+
+async def test_malformed_token_rejected_with_jwks(make_client):
+    """En production la clé vient du JWKS : un token court doit rester un 401."""
+    jwks_settings = Settings(
+        _env_file=None,
+        OLLAMA_ENABLED=False,
+        AI_AUTH_ENABLED=True,
+        AI_ENVIRONMENT="test",
+        AI_JWT_ALGORITHM="RS256",
+        AI_JWKS_URL="http://jwks.test/certs",
+        AI_JWT_ISSUER="http://keycloak:8099/realms/SkinBeautyRealm",
+    )
+    configure_jwks_fetcher(lambda url: {"keys": []})
+    client = make_client(jwks_settings, headers={"Authorization": "Bearer not-a-jwt"})
     response = await client.get("/api/v1/ai/conversations")
     assert response.status_code == 401
     assert envelope(response)["code"] == "UNAUTHENTICATED"

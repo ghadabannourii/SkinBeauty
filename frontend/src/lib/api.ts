@@ -42,7 +42,24 @@ export interface AlerteConflit {
   routineId: string;
   severite: string;
   detailsConflits: string[];
-  dateAlerte: string;
+  /** Champ réel sérialisé par profil-ms (AlerteConflit.dateCreation). */
+  dateCreation: string;
+  /** Ancien alias rencontré dans les fixtures historiques — toléré à l'affichage. */
+  dateAlerte?: string;
+}
+
+/**
+ * Formate la date d'une alerte sans afficher « Invalid Date ».
+ * profil-ms renvoie `dateCreation` ; garder `dateAlerte` en repli évite de
+ * casser les anciennes réponses/documents qui utilisaient cet alias.
+ */
+export function formatAlerteDate(alerte: Pick<AlerteConflit, "dateCreation" | "dateAlerte">): string {
+  const raw = [alerte.dateCreation, alerte.dateAlerte].find(
+    (value) => typeof value === "string" && value.trim() !== "",
+  );
+  if (!raw) return "—";
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString("fr-FR");
 }
 
 export interface RoutineStep {

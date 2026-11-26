@@ -54,13 +54,15 @@ def _public_key(settings: Settings) -> Any:
 
 async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
     """Vérifie signature, exp, audience et issuer ; retourne les claims."""
-    key = _verification_key_sync(token, settings)
     options = {
         "verify_aud": bool(settings.AI_JWT_AUDIENCE),
         "verify_iss": bool(settings.AI_JWT_ISSUER),
         "require": ["sub", "exp"],
     }
     try:
+        # get_unverified_header() peut lever DecodeError sur un token mal formé :
+        # ce doit être un 401, jamais une erreur interne 500.
+        key = _verification_key_sync(token, settings)
         return jwt.decode(
             token,
             key=key,
@@ -69,6 +71,8 @@ async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
             issuer=settings.AI_JWT_ISSUER or None,
             options=options,
         )
+    except AIError:
+        raise
     except jwt.PyJWTError as exc:
         logger.warning("jwt_refused reason=%s", type(exc).__name__)
         raise AIError(401, "UNAUTHENTICATED", "Token JWT invalide ou expiré.") from None

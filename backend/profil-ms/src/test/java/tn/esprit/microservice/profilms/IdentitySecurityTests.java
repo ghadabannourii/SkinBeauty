@@ -25,9 +25,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import tn.esprit.microservice.profilms.controller.AnalyseController;
 import tn.esprit.microservice.profilms.dto.CreateMeProfileRequestDTO;
+import tn.esprit.microservice.profilms.entity.AnalyseCutanee;
 import tn.esprit.microservice.profilms.entity.Utilisateur;
+import tn.esprit.microservice.profilms.repository.AnalyseCutaneeRepository;
 import tn.esprit.microservice.profilms.repository.UtilisateurRepository;
+import tn.esprit.microservice.profilms.service.AnalyseService;
 import tn.esprit.microservice.profilms.service.CurrentUserService;
 import tn.esprit.microservice.profilms.service.UtilisateurService;
 
@@ -136,6 +140,19 @@ class IdentitySecurityTests {
                 statusOf(() -> service.assertOwnership(admin, 1L)));
     }
 
+    @Test
+    @DisplayName("CRUD administratif : un admin peut agir sur un autre utilisateur")
+    void adminPeutGererLAnnuaire() {
+        UtilisateurRepository repo = mock(UtilisateurRepository.class);
+        when(repo.findByKeycloakSubject("user-sub")).thenReturn(Optional.of(user(2L, "user-sub")));
+        CurrentUserService service = new CurrentUserService(repo);
+        Jwt admin = jwt("admin-sub", "admin");
+
+        assertDoesNotThrow(() -> service.assertOwnership(admin, 1L, true));
+        assertEquals(HttpStatus.FORBIDDEN,
+                statusOf(() -> service.assertOwnership(jwt("user-sub"), 1L, true)));
+    }
+
     // ── Liaison JIT non destructive ──────────────────────────────────────────
 
     @Test
@@ -232,6 +249,103 @@ class IdentitySecurityTests {
 
         assertTrue(service.linkExistingByEmail("alice-sub", "alice@skinbeauty.tn").isEmpty());
         verify(repo, never()).save(any());
+    }
+
+    // ── Suppression d'une analyse : propriétaire uniquement ─────────────────
+
+    private AnalyseController analyseController(UtilisateurRepository users, AnalyseService analyses) {
+        return new AnalyseController(analyses, new CurrentUserService(users));
+    }
+
+    private AnalyseCutanee analyseDe(Long id, Long proprietaireId, String sub) {
+        AnalyseCutanee analyse = new AnalyseCutanee();
+        analyse.setId(id);
+        analyse.setUtilisateur(user(proprietaireId, sub));
+        return analyse;
+    }
+
+    @Test
+    @DisplayName("DELETE /analyses/{id} : le propriétaire supprime son analyse (204)")
+    void suppressionAnalyseParLeProprietaire() {
+        UtilisateurRepository users = mock(UtilisateurRepository.class);
+        AnalyseService analyses = mock(AnalyseService.class);
+        when(users.findByKeycloakSubject("alice-sub")).thenReturn(Optional.of(user(5L, "alice-sub")));
+        when(analyses.findById(12L)).thenReturn(analyseDe(12L, 5L, "alice-sub"));
+
+        assertEquals(204, analyseController(users, analyses).delete(12L, jwt("alice-sub"))
+                .getStatusCode().value());
+        verify(analyses).delete(12L);
+    }
+
+    @Test
+    @DisplayName("DELETE /analyses/{id} : un autre utilisateur reçoit 403 et rien n'est supprimé")
+    void suppressionAnalyseIdorBloque() {
+        UtilisateurRepository users = mock(UtilisateurRepository.class);
+        AnalyseService analyses = mock(AnalyseService.class);
+        when(users.findByKeycloakSubject("bob-sub")).thenReturn(Optional.of(user(6L, "bob-sub")));
+        when(analyses.findById(12L)).thenReturn(analyseDe(12L, 5L, "alice-sub"));
+
+        assertEquals(HttpStatus.FORBIDDEN,
+                statusOf(() -> analyseController(users, analyses).delete(12L, jwt("bob-sub"))));
+        verify(analyses, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("AnalyseService.delete supprime l'entité trouvée")
+    void serviceSupprimeAnalyse() {
+        AnalyseCutaneeRepository repo = mock(AnalyseCutaneeRepository.class);
+        AnalyseCutanee analyse = analyseDe(12L, 5L, "alice-sub");
+        when(repo.findById(12L)).thenReturn(Optional.of(analyse));
+        AnalyseService service = new AnalyseService(repo, mock(UtilisateurService.class),
+                mock(RabbitTemplate.class));
+
+        service.delete(12L);
+
+        verify(repo).delete(analyse);
+    }
+
+    // ── Unicité de l'email sur le CRUD administratif ─────────────────────────
+
+    @Test
+    @DisplayName("Création admin : un email déjà utilisé renvoie 409, pas 500")
+    void creationAdminEmailDupliqueEst409() {
+        UtilisateurRepository repo = mock(UtilisateurRepository.class);
+        when(repo.findByEmail("deja@deepskyn.tn")).thenReturn(Optional.of(user(1L, "sub-a")));
+        UtilisateurService service = new UtilisateurService(repo, mock(RabbitTemplate.class));
+        Utilisateur doublon = new Utilisateur(null, "Dupont", "Alice", "deja@deepskyn.tn", "III");
+
+        assertEquals(HttpStatus.CONFLICT, statusOf(() -> service.save(doublon)));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Mise à jour admin : un email déjà utilisé renvoie 409 et ne modifie pas la ligne")
+    void miseAJourAdminEmailDupliqueEst409() {
+        UtilisateurRepository repo = mock(UtilisateurRepository.class);
+        Utilisateur cible = user(2L, "sub-b");
+        when(repo.findById(2L)).thenReturn(Optional.of(cible));
+        when(repo.findByEmail("deja@deepskyn.tn")).thenReturn(Optional.of(user(1L, "sub-a")));
+        UtilisateurService service = new UtilisateurService(repo, mock(RabbitTemplate.class));
+        Utilisateur update = new Utilisateur(2L, "Bernard", "Elodie", "deja@deepskyn.tn", "IV");
+
+        assertEquals(HttpStatus.CONFLICT, statusOf(() -> service.update(2L, update)));
+        assertEquals("sub-b@deepskyn.tn", cible.getEmail());
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Mise à jour admin : conserver son propre email reste autorisé")
+    void miseAJourAdminMemoEmailAutorisée() {
+        UtilisateurRepository repo = mock(UtilisateurRepository.class);
+        Utilisateur cible = user(2L, "sub-b");
+        when(repo.findById(2L)).thenReturn(Optional.of(cible));
+        when(repo.findByEmail("sub-b@deepskyn.tn")).thenReturn(Optional.of(cible));
+        when(repo.save(any(Utilisateur.class))).thenAnswer(inv -> inv.getArgument(0));
+        UtilisateurService service = new UtilisateurService(repo, mock(RabbitTemplate.class));
+        Utilisateur update = new Utilisateur(2L, "Bernard", "Elodie", "sub-b@deepskyn.tn", "IV");
+
+        assertEquals("IV", service.update(2L, update).getTypePeau());
+        verify(repo).save(cible);
     }
 
     // ── Validation des entrées ───────────────────────────────────────────────

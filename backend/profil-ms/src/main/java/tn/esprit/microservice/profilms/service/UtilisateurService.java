@@ -48,11 +48,31 @@ public class UtilisateurService {
     }
 
     public Utilisateur save(Utilisateur u) {
+        // L'unicité de l'email est une contrainte DB : sans contrôle applicatif,
+        // MySQL renvoie une violation 1062 et Spring un 500 opaque. On renvoie
+        // un 409 explicite, comme pour les conflits d'identité Keycloak.
+        if (u != null && u.getEmail() != null && !u.getEmail().isBlank()) {
+            repository.findByEmail(u.getEmail())
+                    .filter(other -> !other.getId().equals(u.getId()))
+                    .ifPresent(other -> {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "Cet email est déjà utilisé par un autre utilisateur");
+                    });
+        }
         return repository.save(u);
     }
 
     public Utilisateur update(Long id, Utilisateur updated) {
         Utilisateur existing = findById(id);
+        if (updated.getEmail() != null && !updated.getEmail().isBlank()
+                && !updated.getEmail().equals(existing.getEmail())) {
+            repository.findByEmail(updated.getEmail())
+                    .filter(other -> !other.getId().equals(id))
+                    .ifPresent(other -> {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "Cet email est déjà utilisé par un autre utilisateur");
+                    });
+        }
         existing.setNom(updated.getNom());
         existing.setPrenom(updated.getPrenom());
         existing.setEmail(updated.getEmail());

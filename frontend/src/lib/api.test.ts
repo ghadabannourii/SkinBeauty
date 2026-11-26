@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccessToken } from "./keycloak";
-import { configApi, meApi, utilisateurApi } from "./api";
+import { configApi, formatAlerteDate, meApi, utilisateurApi } from "./api";
 
 vi.mock("./keycloak", () => ({
   getAccessToken: vi.fn(),
@@ -63,5 +63,20 @@ describe("couche API — transport et identité", () => {
     expect(profil.id).toBe(7);
     const [url] = fetchMock.mock.calls[0] as [string];
     expect(url).toBe("/api/v1/me/profile");
+  });
+
+  it("formate la date d'alerte renvoyée par profil-ms (dateCreation)", () => {
+    const raw = "2026-11-25T23:45:30.068447";
+
+    expect(formatAlerteDate({ dateCreation: raw })).toBe(new Date(raw).toLocaleString("fr-FR"));
+  });
+
+  it("accepte l'ancien alias dateAlerte et ne renvoie jamais Invalid Date", () => {
+    const raw = "2026-11-25T23:21:46.737052";
+
+    expect(formatAlerteDate({ dateCreation: "", dateAlerte: raw })).toBe(
+      new Date(raw).toLocaleString("fr-FR"),
+    );
+    expect(formatAlerteDate({ dateCreation: "", dateAlerte: "pas-une-date" })).toBe("—");
   });
 });

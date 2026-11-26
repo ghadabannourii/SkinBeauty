@@ -57,7 +57,7 @@ public class UtilisateurController {
     @GetMapping("/{id}")
     public ResponseEntity<?> getById(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         try {
-            currentUserService.assertOwnership(jwt, id);
+            currentUserService.assertOwnership(jwt, id, true);
             return ResponseEntity.ok(utilisateurService.findById(id));
         } catch (NoSuchElementException e) {
             return ResponseEntity.notFound().build();
@@ -76,7 +76,7 @@ public class UtilisateurController {
                                      @RequestBody Utilisateur u,
                                      @AuthenticationPrincipal Jwt jwt) {
         try {
-            currentUserService.assertOwnership(jwt, id);
+            currentUserService.assertOwnership(jwt, id, true);
             return ResponseEntity.ok(utilisateurService.update(id, u));
         } catch (NoSuchElementException e) {
             return ResponseEntity.notFound().build();
@@ -86,7 +86,7 @@ public class UtilisateurController {
     @DeleteMapping("/{id}")
     public ResponseEntity<?> delete(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         try {
-            currentUserService.assertOwnership(jwt, id);
+            currentUserService.assertOwnership(jwt, id, true);
             utilisateurService.delete(id);
             return ResponseEntity.noContent().build();
         } catch (NoSuchElementException e) {
@@ -100,7 +100,7 @@ public class UtilisateurController {
                                              @RequestBody Map<String, String> body,
                                              @AuthenticationPrincipal Jwt jwt) {
         try {
-            currentUserService.assertOwnership(jwt, id);
+            currentUserService.assertOwnership(jwt, id, true);
             return ResponseEntity.ok(utilisateurService.updateTypePeau(id, body.get("typePeau")));
         } catch (NoSuchElementException e) {
             return ResponseEntity.notFound().build();

@@ -16,6 +16,7 @@ import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { utilisateurApi, routineApi } from "@/lib/api";
 import type { RoutineStep, Conflict } from "@/lib/api";
+import { isRoutineComplete, toggleStepDone, type RoutineProgress } from "@/lib/routine-progress";
 import { useAuth } from "@/hooks/use-auth";
 import {
   Dialog,
@@ -44,7 +45,7 @@ export const Route = createFileRoute("/routine")({
 function Routine() {
   const [time, setTime] = useState<"AM" | "PM">("AM");
   const [open, setOpen] = useState<number | null>(0);
-  const [done, setDone] = useState<Record<number, boolean>>({});
+  const [done, setDone] = useState<RoutineProgress>({});
   const [celebrating, setCelebrating] = useState(false);
   // Aucun utilisateur implicite : l'identité doit être résolue depuis Keycloak.
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
@@ -125,17 +126,22 @@ function Routine() {
 
   const conflicts: Conflict[] = routine?.conflicts ?? [];
 
-  const allDone = steps.length > 0 && steps.every((_, i) => done[i]);
+  const allDone = isRoutineComplete(done, steps.length);
 
   const toggleDone = (idx: number) => {
-    const next = { ...done, [idx]: !done[idx] };
-    setDone(next);
-    if (steps.every((_, i) => next[i])) {
-      setCelebrating(true);
-      toast.success("Rituel complété ✨");
-      setTimeout(() => setCelebrating(false), 3000);
-    }
+    // Setter fonctionnel : plusieurs clics rapides ne doivent pas écraser
+    // l'état du clic précédent avec un `done` périmé du closure.
+    setDone((prev) => toggleStepDone(prev, idx));
   };
+
+  // Célébrer uniquement au passage à « tout fait », pas à chaque rendu.
+  useEffect(() => {
+    if (!allDone) return;
+    setCelebrating(true);
+    toast.success("Rituel complété ✨");
+    const timer = setTimeout(() => setCelebrating(false), 3000);
+    return () => clearTimeout(timer);
+  }, [allDone]);
 
   const categoryColor: Record<string, string> = {
     cleanser: "bg-skyaura/40",
@@ -226,8 +232,15 @@ function Routine() {
             {/* Bouton mettre à jour les étapes */}
             {routine && (
               <button
-                onClick={() => setEditDialogOpen(true)}
-                disabled={updateStepsMutation.isPending}
+                onClick={() => {
+                  // Le bouton général doit éditer une étape réelle, sinon le
+                  // dialog s'ouvre vide et « Enregistrer » ne fait rien.
+                  if (steps.length === 0) return;
+                  setEditingStepIndex(0);
+                  setEditedStep(steps[0]);
+                  setEditDialogOpen(true);
+                }}
+                disabled={updateStepsMutation.isPending || steps.length === 0}
                 className="flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-medium hover:bg-foreground/5 transition-colors disabled:opacity-50"
               >
                 {updateStepsMutation.isPending ? (

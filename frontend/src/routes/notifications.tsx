@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { Droplet, Heart, Sparkles, Bell, Sun, AlertTriangle, Loader2 } from "lucide-react";
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery } from "@tanstack/react-query";
-import { alerteApi } from "@/lib/api";
+import { alerteApi, formatAlerteDate } from "@/lib/api";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -190,7 +190,7 @@ function Notifications() {
                       </ul>
                     </TableCell>
                     <TableCell className="text-center text-xs text-muted-foreground">
-                      {new Date(a.dateAlerte).toLocaleString("fr-FR")}
+                      {formatAlerteDate(a)}
                     </TableCell>
                   </TableRow>
                 ))}

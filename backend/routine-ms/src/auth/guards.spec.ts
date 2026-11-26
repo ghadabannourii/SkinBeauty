@@ -23,12 +23,26 @@ function context(params: Record<string, string> = {}, body: Record<string, unkno
   } as unknown as ExecutionContext & { _request: any };
 }
 
+function rabbitContext(): ExecutionContext {
+  return {
+    getType: () => 'rmq',
+    switchToHttp: () => ({ getRequest: () => ({}) }),
+    getHandler: () => () => undefined,
+    getClass: () => class {},
+  } as unknown as ExecutionContext;
+}
+
 describe('CurrentUserGuard', () => {
   const reflector = new Reflector();
   const identity = { resolve: jest.fn() } as unknown as IdentityService;
   const guard = new CurrentUserGuard(reflector, identity);
 
   beforeEach(() => jest.clearAllMocks());
+
+  it('ignore les handlers RabbitMQ (pas de JWT dans un message)', async () => {
+    expect(await guard.canActivate(rabbitContext())).toBe(true);
+    expect(identity.resolve).not.toHaveBeenCalled();
+  });
 
   it('refuse une requête sans en-tête Bearer', async () => {
     await expect(guard.canActivate(context())).rejects.toBeInstanceOf(
@@ -53,6 +67,10 @@ describe('CurrentUserGuard', () => {
 
 describe('OwnershipGuard — IDOR et élévation verticale', () => {
   const guard = new OwnershipGuard(new Reflector());
+
+  it('ignore les handlers RabbitMQ (pas de userId HTTP à vérifier)', () => {
+    expect(guard.canActivate(rabbitContext())).toBe(true);
+  });
 
   it('autorise le propriétaire de la ressource', () => {
     expect(guard.canActivate(context({ userId: '7' }, {}, undefined, alice))).toBe(true);

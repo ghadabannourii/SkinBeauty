@@ -52,6 +52,19 @@ public class CurrentUserService {
      * Utilisé par les endpoints historiques /utilisateurs/{id}, /analyses, /alertes.
      */
     public void assertOwnership(Jwt jwt, Long resourceOwnerId) {
+        assertOwnership(jwt, resourceOwnerId, false);
+    }
+
+    /**
+     * Variante utilisée par le CRUD administratif de l'annuaire : le rôle admin
+     * peut agir sur un autre utilisateur (contrat "CRUD utilisateurs"), alors
+     * que les données privées (analyses, alertes, routines) restent strictement
+     * personnelles — y compris pour un admin.
+     */
+    public void assertOwnership(Jwt jwt, Long resourceOwnerId, boolean allowAdmin) {
+        if (allowAdmin && isAdmin(jwt)) {
+            return;
+        }
         Utilisateur profile = requireProfile(jwt);
         if (resourceOwnerId == null || !profile.getId().equals(resourceOwnerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,

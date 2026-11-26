@@ -5,6 +5,14 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { utilisateurApi, type Utilisateur } from "@/lib/api";
+import {
+  BEAUTY_GOALS as goals,
+  SKIN_TYPES as skinTypes,
+  readPreferences,
+  writePreferences,
+  type BeautyGoal,
+  type SkinType,
+} from "@/lib/preferences";
 import { Save, Loader2, Plus, Trash2, Edit3, UserPlus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -195,9 +203,9 @@ function UserFormDialog({
 // ═════════════════════════════════════════════════════════════════════
 
 function Settings() {
-  const [name, setName] = useState("Elena Rose");
-  const [skin, setSkin] = useState<(typeof skinTypes)[number]>("Combination");
-  const [picked, setPicked] = useState<string[]>(["Hydration", "Glow"]);
+  const [name, setName] = useState("");
+  const [skin, setSkin] = useState<SkinType>("Combination");
+  const [picked, setPicked] = useState<BeautyGoal[]>(["Hydration", "Glow"]);
   // Aucun utilisateur implicite : l'identité doit être résolue depuis Keycloak.
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [selectedFitzpatrick, setSelectedFitzpatrick] = useState<string>("I");
@@ -291,13 +299,23 @@ function Settings() {
     if (!authLoading && currentUser) {
       setSelectedUserId(currentUser.id);
       setSelectedFitzpatrick(currentUser.typePeau);
+      // Le nom vient du profil Keycloak ; les préférences d'interface sont
+      // restaurées par compte depuis le stockage local du navigateur.
+      const prefs = readPreferences(currentUser.id, {
+        name: `${currentUser.prenom} ${currentUser.nom}`.trim(),
+        skin: "Combination",
+        picked: ["Hydration", "Glow"],
+      });
+      setName(prefs.name);
+      setSkin(prefs.skin);
+      setPicked(prefs.picked);
     }
   }, [authLoading, currentUser]);
 
   const firstUser = utilisateurs[0];
   const effectiveFitzpatrick = selectedFitzpatrick || firstUser?.typePeau || "I";
 
-  const togglePick = (g: string) =>
+  const togglePick = (g: BeautyGoal) =>
     setPicked((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
 
   // ═══════ MISE À JOUR TYPE FITZPATRICK ═══════
@@ -317,7 +335,14 @@ function Settings() {
     onError: (err: Error) => toast.error(`Erreur : ${err.message}`),
   });
 
-  const save = () => toast.success("Vos préférences ont été sauvegardées 💖");
+  const save = () => {
+    if (!currentUser) {
+      toast.error("Connectez-vous pour sauvegarder vos préférences");
+      return;
+    }
+    writePreferences(currentUser.id, { name, skin, picked });
+    toast.success("Préférences sauvegardées sur cet appareil pour votre compte 💖");
+  };
 
   const selectedUser = utilisateurs.find((u) => u.id === selectedUserId);
 
@@ -386,12 +411,20 @@ function Settings() {
                       </TableCell>
                       <TableCell className="text-center">
                         <div className="flex justify-center gap-2">
-                          <Button variant="outline" size="sm" onClick={() => handleEditUser(u)}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Modifier ${u.prenom} ${u.nom}`}
+                            title={`Modifier ${u.prenom} ${u.nom}`}
+                            onClick={() => handleEditUser(u)}
+                          >
                             <Edit3 className="size-3" />
                           </Button>
                           <Button
                             variant="destructive"
                             size="sm"
+                            aria-label={`Supprimer ${u.prenom} ${u.nom}`}
+                            title={`Supprimer ${u.prenom} ${u.nom}`}
                             onClick={() => handleDeleteUser(u.id, u.nom, u.prenom)}
                           >
                             <Trash2 className="size-3" />
@@ -414,7 +447,13 @@ function Settings() {
           animate={{ opacity: 1, y: 0 }}
           className="lg:col-span-2 p-8 rounded-[32px] glass shadow-soft space-y-6"
         >
-          <h2 className="font-serif text-2xl">Profil</h2>
+          <div>
+            <h2 className="font-serif text-2xl">Profil</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Ces réglages d'interface sont enregistrés sur cet appareil, séparément pour chaque
+              compte. Le nom est initialisé depuis votre profil Keycloak.
+            </p>
+          </div>
           <Field label="Display name" value={name} onChange={(e) => setName(e.target.value)} />
           <div>
             <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground mb-3">
@@ -591,9 +630,6 @@ function Settings() {
     </AppShell>
   );
 }
-
-const skinTypes = ["Dry", "Combination", "Oily", "Sensitive", "Normal"] as const;
-const goals = ["Hydration", "Brightening", "Anti-aging", "Acne care", "Even tone", "Glow"] as const;
 
 function Field({
   label,

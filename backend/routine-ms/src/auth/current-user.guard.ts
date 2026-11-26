@@ -18,6 +18,12 @@ export class CurrentUserGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Les handlers RabbitMQ (@RabbitSubscribe) ne sont pas des requêtes HTTP :
+    // les gardiens globaux ne doivent pas tenter de lire un en-tête Bearer.
+    if (typeof context.getType === 'function' && context.getType() !== 'http') {
+      return true;
+    }
+
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),

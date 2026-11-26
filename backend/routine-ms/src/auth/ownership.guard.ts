@@ -20,6 +20,12 @@ export class OwnershipGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
+    // Les consumers RabbitMQ n'ont ni params ni.body HTTP : les gardiens
+    // d'appartenance ne s'appliquent qu'aux contrôleurs HTTP.
+    if (typeof context.getType === 'function' && context.getType() !== 'http') {
+      return true;
+    }
+
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
