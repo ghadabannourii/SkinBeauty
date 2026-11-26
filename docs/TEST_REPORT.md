@@ -1,7 +1,7 @@
 # Rapport de tests final — SkinBeauty / DeepSkyn
 
 > **Date** : 2026-11-20 · **Dernière exécution historique** : 00:35 UTC (run GitHub Actions `44638826563`)
-> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état au 2026-11-20. Les phases 9–12 portent la régression courante à **312 tests exécutés, 0 échec** (détail §§6–7). Les rapports `docs/implementation/PHASE_9_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md`, `docs/implementation/PHASE_11_REPORT.md` et `docs/implementation/PHASE_12_REPORT.md` font foi pour les exécutions récentes.
+> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état historique au 2026-11-20 (le chiffre 151 y est celui de l'époque, pas le total courant). Les phases 9–12 puis la consolidation finale portent la régression courante à **339 tests exécutés, 0 échec** (détail §§6–8). Pour les statuts actuels, voir `docs/TEST_AUDIT.md` et `docs/CDC_TRACEABILITY.md`.
 > **Règle appliquée** : seules les commandes réellement exécutées sont reportées. Aucun test n'a été ignoré, désactivé ou falsifié. Aucun `contextLoads()` vide ne subsiste. Aucun `continue-on-error` n'est utilisé pour masquer un échec.
 
 ---
@@ -215,3 +215,22 @@ Les 2 tests Vitest supplémentaires sont dans `pkce.test.ts` (`normalizeRopcUser
 | `git diff --check` | ✅ 0 erreur |
 
 Les lacunes de la section 3 restent ouvertes : aucun Playwright, aucun Testcontainers, aucun appel Ollama/Chroma réel, jeu doré RAG de 8 cas. Le chatbot vérifié en navigateur exerce uniquement le chemin de **refus de sécurité** backend ; aucune réponse générée par un modèle n'est revendiquée. La phase 11 ajoute le parcours vision `QUALITY_ONLY` avec question non interprétée, couvert par Vitest/RTL et par les tests Pytest, sans appel Groq ni diagnostic. Détails : `docs/implementation/PHASE_9_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md` et `docs/implementation/PHASE_11_REPORT.md`.
+
+---
+
+## 8. Consolidation finale (2026-11-26)
+
+| Couche | Commande | Résultat | Tests |
+|---|---|---|---|
+| `profil-ms` | `mvn -B test` | ✅ 0 échec | **51** |
+| `gateway` | `mvn -B test` | ✅ 0 échec | **6** |
+| `eureka-server` | `mvn -B test` | ✅ 0 échec | **2** |
+| `config-server` | `mvn -B test` | ✅ 0 échec | **2** |
+| `routine-ms` | `npm test` | ✅ 6 suites | **53** |
+| Frontend | `npm test` | ✅ 11 fichiers | **55** |
+| Frontend typage/lint/build | `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 0 erreur, 6 avertissements préexistants, build client + SSR OK | — |
+| `ai-service` | `python -m pytest -q` | ✅ 0 échec | **170** |
+| Compose | `docker compose config --quiet` et `--profile ai config --quiet` | ✅ OK | — |
+| **TOTAL courant** | — | **0 échec** | **339** |
+
+Les ajouts depuis la phase 12 sont : 13 tests `profil-ms` (11 billing + 2 contrat RabbitMQ), 4 tests frontend (2 API alertes + 2 graphique), 1 fichier Vitest (`analysis-chart.test.ts`) et 6 tests Pytest (4 limites d'upload + 2 readiness). Le rapport détaillé et les statuts associés sont dans `docs/TEST_AUDIT.md` et `docs/CDC_TRACEABILITY.md`.

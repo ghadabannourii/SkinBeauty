@@ -1,5 +1,7 @@
 # Audit Frontend — SkinBeauty
 
+> **Document historique (Phase 0, 2026-11-19).** L'état courant est décrit dans `docs/FRONTEND_AUDIT.md` et `docs/CDC_TRACEABILITY.md` ; les statuts ci-dessous ne sont pas la matrice de référence après implémentation.
+>
 > **Audit réalisé le 2026-11-19 dans le cadre de la mission de transformation Full Stack/IA**
 >
 > Périmètre : `frontend/` (sources, configuration, build, conteneur) et contrat avec `profil-ms` / `routine-ms` / Keycloak.

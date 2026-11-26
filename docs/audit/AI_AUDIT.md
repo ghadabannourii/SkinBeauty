@@ -1,5 +1,7 @@
 # Audit IA — SkinBeauty : état réel et état cible
 
+> **Document historique (Phase 0, 2026-11-19).** Pour l'état courant et les statuts vérifiés après implémentation, consulter `docs/AI_AUDIT.md`, `docs/CDC_TRACEABILITY.md` et `docs/IMPLEMENTATION_PLAN.md`. Ce fichier est conservé comme trace de l'audit initial et ses statuts `DONE/PARTIAL/MISSING` ne remplacent pas la matrice courante.
+>
 > **Audit réalisé le 2026-11-19**
 >
 > - Périmètre : dépôt `C:\Users\ghada\Desktop\4eme_TWIN\SkinBeauty`, hors `node_modules`, `target`, `dist`, `.git`.

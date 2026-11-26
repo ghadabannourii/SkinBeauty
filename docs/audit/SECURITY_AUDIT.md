@@ -1,5 +1,7 @@
 # Audit de sécurité — SkinBeauty
 
+> **Document historique (Phase 0, 2026-11-19).** L'état courant, y compris le sandbox de facturation et les risques ouverts, est décrit dans `docs/SECURITY_AUDIT.md` et `docs/CDC_TRACEABILITY.md`.
+>
 Audit réalisé le 2026-11-19
 
 Périmètre : `backend/keycloak/SkinBeautyRealm-realm.json` (seul realm monté par `docker-compose.yml`), `backend/gateway/src/main/java/**`, `backend/gateway/src/main/resources/application.properties`, `backend/profil-ms/src/main/java/**`, `backend/routine-ms/src/**`, `docker-compose.yml`, `frontend/src/lib/keycloak.ts`, `frontend/src/lib/api.ts`, `frontend/src/context/auth.tsx`, `frontend/src/hooks/use-auth.ts`, `frontend/src/router.tsx`, `frontend/vite.config.ts`, ainsi que `docs/architecture/TARGET_ARCHITECTURE.md` et `docs/implementation/IMPLEMENTATION_ROADMAP.md` pour les recommandations cibles.

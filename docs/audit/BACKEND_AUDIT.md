@@ -1,5 +1,7 @@
 # Audit backend — SkinBeauty
 
+> **Document historique (Phase 0, 2026-11-19).** Pour l'état courant, les correctifs exécutés et la traçabilité des exigences, consulter `docs/BACKEND_AUDIT.md`, `docs/CDC_TRACEABILITY.md` et `docs/IMPLEMENTATION_PLAN.md`.
+>
 Audit réalisé le 2026-11-19
 
 Périmètre : `AGENT_HANDOFF.md`, `GUIDE_PROJET.md`, POMs/properties des services Spring, `backend/profil-ms/src/main/java/**`, `backend/gateway/src/main/java/**`, `backend/routine-ms/src/**`, `backend/keycloak/SkinBeautyRealm-realm.json`, `docker-compose.yml`, `backend/monitoring/prometheus.yml`, `.github/workflows/ci-cd.yml` et documents `docs/` déjà présents. Les ligne citées le sont pour les fichiers dans l’état de l’arbre de travail au 2026-11-19 ; les correctifs non commités signalés ci-dessous ne doivent pas être confondus avec l’état Git `HEAD`.
