@@ -124,7 +124,16 @@ public class BillingService {
     /** Applique un webhook signé, une seule fois par eventId. */
     public WebhookResponse handleWebhook(PaymentWebhookEventDto event, String signatureHeader) {
         verifySignature(event, signatureHeader);
+        return applyProviderEvent(event, FOURNISSEUR);
+    }
 
+    /**
+     * Applique un événement dont la signature a déjà été vérifiée par le
+     * provider (HMAC sandbox ou signature Stripe). Le contrôle d'idempotence,
+     * la vérification montant/devise et l'entitlement restent identiques à
+     * ceux du webhook sandbox.
+     */
+    WebhookResponse applyProviderEvent(PaymentWebhookEventDto event, String fournisseur) {
         if (webhookEvents.existsById(event.getEventId())) {
             return new WebhookResponse(event.getEventId(), false, "IGNORED", "Événement déjà appliqué.");
         }
@@ -155,7 +164,7 @@ public class BillingService {
             paiement.setReferenceFournisseur(event.getPaymentId());
             paiement.setDatePaiement(now);
             paiements.save(paiement);
-            activerAbonnement(paiement.getUtilisateurId(), plan, now);
+            activerAbonnement(paiement.getUtilisateurId(), plan, now, fournisseur);
         } else {
             paiement.setStatut(StatutPaiement.FAILED);
             paiement.setReferenceFournisseur(event.getPaymentId());
@@ -181,7 +190,8 @@ public class BillingService {
         return paiements.findAllByOrderByDateCreationDesc().stream().map(this::toDto).toList();
     }
 
-    private void activerAbonnement(Long utilisateurId, BillingPlan plan, LocalDateTime now) {
+    private void activerAbonnement(
+            Long utilisateurId, BillingPlan plan, LocalDateTime now, String fournisseur) {
         Abonnement abonnement = abonnements.findByUtilisateurId(utilisateurId).orElseGet(Abonnement::new);
         LocalDateTime debut = now;
         if (abonnement.getStatut() == StatutAbonnement.ACTIVE
@@ -195,7 +205,7 @@ public class BillingService {
         abonnement.setDateDebut(debut);
         abonnement.setDateFin(debut.plusDays(plan.getDureeJours()));
         abonnement.setAnnuleLe(null);
-        abonnement.setFournisseur(FOURNISSEUR);
+        abonnement.setFournisseur(fournisseur);
         abonnements.save(abonnement);
     }
 

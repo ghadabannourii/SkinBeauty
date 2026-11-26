@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -24,6 +24,7 @@ vi.mock("@/hooks/use-auth", () => ({
   }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/keycloak", () => ({ getAccessToken: vi.fn(async () => null) }));
 vi.mock("@/lib/api", () => ({
   billingApi: {
     plans: vi.fn(),
@@ -50,6 +51,7 @@ function renderPage() {
 describe("page abonnement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", vi.fn());
     api.plans.mockResolvedValue([
       {
         code: "FREE",
@@ -84,6 +86,11 @@ describe("page abonnement", () => {
     api.payments.mockResolvedValue([]);
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
   it("affiche les plans serveur et n'envoie que le code au checkout", async () => {
     api.checkout.mockResolvedValue({
       checkoutId: "chk-1",
@@ -102,6 +109,8 @@ describe("page abonnement", () => {
     await waitFor(() => expect(api.checkout).toHaveBeenCalledWith("PREMIUM_MONTHLY"));
     // Le succès invalide le statut et l'historique : l'UI n'active rien localement.
     await waitFor(() => expect(api.subscription.mock.calls.length).toBeGreaterThan(1));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByText(/Aucun paiement réel/)).toBeTruthy();
   });
 
   it("propose l'annulation uniquement pour un Premium actif", async () => {
@@ -141,6 +150,87 @@ describe("page abonnement", () => {
   it("affiche un état vide quand aucun paiement n'existe", async () => {
     renderPage();
     expect(await screen.findByText("Aucun paiement enregistré.")).toBeTruthy();
+    expect(screen.getByText(/Aucun paiement réel/)).toBeTruthy();
+  });
+
+  it("mode stripe : envoie uniquement le plan et redirige vers l'URL du serveur", async () => {
+    vi.stubEnv("VITE_BILLING_PROVIDER", "stripe");
+    const assign = vi.fn();
+    vi.stubGlobal("location", { assign });
+    const checkoutUrl = "https://checkout.stripe.com/c/pay/cs_test_123";
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          checkoutId: "chk-stripe-1",
+          planCode: "PREMIUM_MONTHLY",
+          montant: 9.99,
+          devise: "EUR",
+          sandbox: false,
+          checkoutUrl,
+          instructions: "Paiement Stripe",
+        }),
+    } as Response);
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Souscrire à Premium" }));
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(checkoutUrl));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toContain("/api/v1/billing/checkout/stripe");
+    expect(JSON.parse(String(options?.body))).toEqual({ planCode: "PREMIUM_MONTHLY" });
+    expect(api.checkout).not.toHaveBeenCalled();
+    expect(await screen.findByText("Paiement sécurisé Stripe")).toBeTruthy();
+    expect(screen.queryByText(/Aucun paiement réel/)).toBeNull();
+  });
+
+  it("n'active jamais Premium localement, même après un checkout Stripe", async () => {
+    vi.stubEnv("VITE_BILLING_PROVIDER", "stripe");
+    vi.stubGlobal("location", { assign: vi.fn() });
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          checkoutId: "chk-stripe-2",
+          planCode: "PREMIUM_MONTHLY",
+          montant: 9.99,
+          devise: "EUR",
+          sandbox: false,
+          checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_2",
+          instructions: "Paiement Stripe",
+        }),
+    } as Response);
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Souscrire à Premium" }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    // Le statut affiché reste celui du serveur (FREE), aucun état local n'est écrit.
+    expect(await screen.findByText(/accès Standard/)).toBeTruthy();
+    expect(screen.queryByText(/Premium actif/)).toBeNull();
+    expect(api.cancelRenewal).not.toHaveBeenCalled();
+    expect(localStorage.getItem("premium")).toBeNull();
+  });
+
+  it("mode sandbox explicite : conserve le checkout sandbox sans appel Stripe", async () => {
+    vi.stubEnv("VITE_BILLING_PROVIDER", "sandbox");
+    api.checkout.mockResolvedValue({
+      checkoutId: "chk-2",
+      planCode: "PREMIUM_MONTHLY",
+      montant: 9.99,
+      devise: "EUR",
+      sandbox: true,
+      instructions: "Sandbox",
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Souscrire à Premium" }));
+
+    await waitFor(() => expect(api.checkout).toHaveBeenCalledWith("PREMIUM_MONTHLY"));
+    expect(fetch).not.toHaveBeenCalled();
     expect(screen.getByText(/Aucun paiement réel/)).toBeTruthy();
   });
 });

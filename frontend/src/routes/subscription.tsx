@@ -4,6 +4,7 @@ import { Check, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { billingApi, type BillingPlan } from "@/lib/api";
+import { redirectToProvider, stripeCheckout } from "@/lib/billingProvider";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
 import {
@@ -101,6 +102,8 @@ export function Subscription() {
   const { currentUser } = useAuth();
   const queryClient = useQueryClient();
   const authenticated = Boolean(currentUser);
+  const stripeMode =
+    (import.meta.env.VITE_BILLING_PROVIDER ?? "").trim().toLowerCase() === "stripe";
 
   const plansQuery = useQuery({
     queryKey: ["billing", "plans"],
@@ -126,9 +129,14 @@ export function Subscription() {
   };
 
   const checkout = useMutation({
-    mutationFn: (planCode: string) => billingApi.checkout(planCode),
+    mutationFn: (planCode: string) =>
+      stripeMode ? stripeCheckout(planCode) : billingApi.checkout(planCode),
     onSuccess: (result) => {
       invalidate();
+      if (redirectToProvider(result)) {
+        // Redirection vers Stripe : le statut sera relu au retour, jamais activé ici.
+        return;
+      }
       toast.success(
         `${result.instructions} Commande ${result.checkoutId} en attente : aucun accès Premium accordé avant confirmation.`,
         { duration: 8000 },
@@ -164,15 +172,27 @@ export function Subscription() {
         </p>
       </header>
 
-      <div className="mb-8 p-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-sm">
-        <p className="flex items-center gap-2 font-medium">
-          <ShieldCheck className="size-4" aria-hidden /> Environnement sandbox de paiement
-        </p>
-        <p className="text-muted-foreground mt-1">
-          Aucun paiement réel n'est effectué depuis cette page. Premium n'est activé que par un
-          webhook HMAC valide confirmant la commande côté serveur.
-        </p>
-      </div>
+      {stripeMode ? (
+        <div className="mb-8 p-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <ShieldCheck className="size-4" aria-hidden /> Paiement sécurisé Stripe
+          </p>
+          <p className="text-muted-foreground mt-1">
+            Le paiement se déroule sur Stripe. Premium n'est activé qu'après un webhook signé
+            vérifié côté serveur.
+          </p>
+        </div>
+      ) : (
+        <div className="mb-8 p-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <ShieldCheck className="size-4" aria-hidden /> Environnement sandbox de paiement
+          </p>
+          <p className="text-muted-foreground mt-1">
+            Aucun paiement réel n'est effectué depuis cette page. Premium n'est activé que par un
+            webhook HMAC valide confirmant la commande côté serveur.
+          </p>
+        </div>
+      )}
 
       <motion.section
         initial={{ opacity: 0, y: 16 }}
