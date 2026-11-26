@@ -97,11 +97,17 @@ public class UtilisateurService {
         u.setTypePeau(newTypePeau);
         repository.save(u);
 
-        // Publication sur profil_maj_queue — payload : { userId, newSkinType }
+        // Publication sur profil_maj_queue — payload : { userId, newSkinType }.
+        // Le consommateur NestJS est lié à skinbeauty.exchange avec
+        // routingKey = profil_maj_queue ; l'exchange par défaut ne routera
+        // jamais ce message vers cette queue.
         Map<String, Object> payload = new HashMap<>();
         payload.put("userId", id);
         payload.put("newSkinType", newTypePeau);
-        rabbitTemplate.convertAndSend(RabbitMQConfig.PROFIL_MAJ_QUEUE, payload);
+        rabbitTemplate.convertAndSend(
+                RabbitMQConfig.EXCHANGE_NAME,
+                RabbitMQConfig.PROFIL_MAJ_QUEUE,
+                payload);
 
         return u;
     }

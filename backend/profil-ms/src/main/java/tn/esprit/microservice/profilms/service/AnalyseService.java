@@ -50,14 +50,20 @@ public class AnalyseService {
         analyse.setUtilisateur(user);
         AnalyseCutanee saved = repository.save(analyse);
 
-        // Publication asynchrone — routine-ms n'a pas besoin de répondre
+        // Publication asynchrone — routine-ms n'a pas besoin de répondre.
+        // Le consommateur NestJS est lié à skinbeauty.exchange avec
+        // routingKey = analyse_terminee_queue : publier sur l'exchange par
+        // défaut (2 arguments) ferait perdre le message silencieusement.
         Map<String, Object> payload = new HashMap<>();
         payload.put("userId", user.getId());
         payload.put("skinScore", saved.getScore());
         payload.put("skinType", user.getTypePeau());
         payload.put("realAge", saved.getAgeReel());
         payload.put("skinAge", saved.getAgePeau());
-        rabbitTemplate.convertAndSend(RabbitMQConfig.ANALYSE_TERMINEE_QUEUE, payload);
+        rabbitTemplate.convertAndSend(
+                RabbitMQConfig.EXCHANGE_NAME,
+                RabbitMQConfig.ANALYSE_TERMINEE_QUEUE,
+                payload);
 
         return saved;
     }

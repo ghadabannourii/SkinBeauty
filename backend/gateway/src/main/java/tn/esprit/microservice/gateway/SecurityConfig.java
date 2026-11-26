@@ -94,6 +94,13 @@ public class SecurityConfig {
                 // Documentation Swagger : publique pour la démo
                 .pathMatchers("/api-docs/**", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
+                // Webhook de paiement : authentifié par signature HMAC dans profil-ms,
+                // pas par un JWT navigateur.
+                .pathMatchers(HttpMethod.POST, "/api/v1/billing/webhook").permitAll()
+
+                // Administration de la facturation : rôle vérifié aussi côté profil-ms.
+                .pathMatchers("/api/v1/admin/**").hasRole("admin")
+
                 // ── Lecture : rôle user ou admin ──────────────────────────
                 // Tous les utilisateurs authentifiés peuvent consulter
                 .pathMatchers(HttpMethod.GET, "/utilisateurs/**").hasAnyRole("user", "admin")
