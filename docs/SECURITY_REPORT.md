@@ -112,7 +112,7 @@ Les 4 nouveaux endpoints (`/routines/user/:userId/history`, `/progress`, `/progr
 
 ## 7. Surface IA
 
-Le service `ai-service/` est **vérifié** : `python -m pytest -q` → **151 passed, 0 échec, 0 skip**, image Docker construite avec succès. Les contrôles suivants sont couverts par des tests exécutés (détail dans `docs/AI_EVALUATION_REPORT.md`) :
+Le service `ai-service/` est **vérifié** : `python -m pytest -q` → **151 passed** historiquement, **160 passed** après la phase 10, 0 échec, 0 skip ; image Docker construite avec succès. Les contrôles suivants sont couverts par des tests exécutés (détail dans `docs/AI_EVALUATION_REPORT.md` et `docs/implementation/PHASE_10_REPORT.md`) :
 
 - JWT vérifié (signature, `exp`, issuer, JWKS ou PEM), **échec fermé** sans clé, `AI_AUTH_ENABLED=false` interdit en `production` (10 tests `test_auth.py`, 12 `test_config.py`) ;
 - identité = claim `sub` uniquement, `userId` rejeté même imbriqué dans un argument d'outil, IDOR conversationnel 403 sans fuite de contenu (10 tests `test_conversations_idor.py`) ;
@@ -122,7 +122,7 @@ Le service `ai-service/` est **vérifié** : `python -m pytest -q` → **151 pas
 - citations uniquement issues de chunks récupérés ; sans source, le service refuse sans appeler le LLM (28 tests `test_rag.py`) ;
 - vision `QUALITY_ONLY`, consentement obligatoire, `detectedFeatures=[]`, `confidence=null` (12 tests `test_vision.py`).
 
-**Risques IA résiduels** : aucun appel réel à Ollama/ChromaDB, conversations et vector store en mémoire, embeddings de repli lexiques, RAG évalué sur seulement 8 cas (P@5 0,500 ; refus hors corpus 0,000 au seuil smoke-test). Le job `security` de la CI couvre `npm audit`/`pip-audit`, mais aucun scan de secrets ni test d'intrusion dynamique n'a été exécuté. Aucun statut `DONE` n'est revendiqué pour l'IA au-delà du socle FastAPI (M-03).
+**Risques IA résiduels** : aucun appel réel à Ollama/ChromaDB, vector store RAG en mémoire, conversations désormais persistées en SQLite mais **mono-instance** (sans rétention ni audit d'accès), embeddings de repli lexiques, RAG évalué sur seulement 8 cas (P@5 0,500 ; refus hors corpus 0,000 au seuil smoke-test). Le trafic IA traverse la Gateway avec double vérification JWT (Gateway puis `ai-service`), l'identity étant le `sub` du token. Le job `security` de la CI couvre `npm audit`/`pip-audit`, mais aucun scan de secrets ni test d'intrusion dynamique n'a été exécuté. Aucun statut `DONE` n'est revendiqué pour l'IA au-delà du socle FastAPI (M-03) et de la mémoire conversationnelle (M-07).
 
 ### 7.1 Remédiation des dépendances (2026-11-20, commit `5578e6d`)
 
@@ -130,7 +130,7 @@ Le job `Security` était initialement rouge sur 29 vulnérabilités npm (8 criti
 
 - **Frontend** : TanStack mis à jour, `zod@4.6.7`, `vitest@5.1.1`, `@vitest/coverage-v8@5.1.1` → `npm audit --audit-level=high` : **0 vulnérabilité** ; 11 tests toujours verts. `frontend/src/routeTree.gen.ts` (fichier généré, hors périmètre de modification) a été restauré à sa version git après régénération par le plugin.
 - **routine-ms** : suppression de `eureka-js-client` (chaîne `request`/`form-data`/`qs` sans correctif) au profit d'un client Eureka natif `fetch` (5 tests, heartbeat et ré-enregistrement sur 404) ; migration vers **NestJS 11** (CommonJS conservé, contrairement à NestJS 12 ESM) + `@golevelup/nestjs-rabbitmq@7` ; override ciblé `glob@14` pour l'outillage CLI. Résultat : **0 vulnérabilité**, 49 tests verts, build/lint verts.
-- **ai-service** : `pytest@9.0.3` + `pytest-asyncio@1.5.0` (la version 8.3.3 était affectée par `PYSEC-2026-1845`) → `pip-audit --strict` : **0 vulnérabilité**, 151 tests verts.
+- **ai-service** : `pytest@9.0.3` + `pytest-asyncio@1.5.0` (la version 8.3.3 était affectée par `PYSEC-2026-1845`) → `pip-audit --strict` : **0 vulnérabilité**, 151 tests verts à l'époque, 160 après phase 10.
 
 Le client Eureka natif conserve `SERVICE_HOST`/`SERVICE_IP`, applique un timeout de 5 s et un heartbeat de 30 s, et ne bloque pas le démarrage si Eureka est indisponible.
 
@@ -160,7 +160,7 @@ Le client Eureka natif conserve `SERVICE_HOST`/`SERVICE_IP`, applique un timeout
 | `mvn test -B -q` (`gateway`, `eureka-server`, `config-server`) | 4 + 2 + 2 tests, 0 échec |
 | `npm test` (`routine-ms`, NestJS 11) | 49 tests, 0 échec |
 | `npm run test:coverage` (`frontend`, Vitest 5) | 11 tests, 0 échec |
-| `python -m pytest -q` (`ai-service`, pytest 9) | 151 tests, 0 échec |
+| `python -m pytest -q` (`ai-service`, pytest 9) | 151 tests historiquement, **160 après phase 10**, 0 échec |
 | `npm run lint` (frontend + routine-ms) | 0 erreur |
 | `npm audit --audit-level=high` (frontend + routine-ms) | 0 vulnérabilité |
 | `pip-audit -r ai-service/requirements.txt --strict` | 0 vulnérabilité |

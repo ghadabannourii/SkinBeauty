@@ -17,6 +17,7 @@ from ...repositories.vector_store import VectorStore
 from ...schemas.analysis import ExplainRequest, ExplanationResponse
 from ...schemas.chat import ChatRequest, ChatResponse
 from ...schemas.conversation import (
+    ArchiveConversationRequest,
     ConversationDto,
     ConversationPage,
     CreateConversationRequest,
@@ -64,7 +65,13 @@ def _conversation_dto(conversation, include_messages: bool = False) -> Conversat
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
         archived_at=conversation.archived_at,
-        message_count=len(conversation.messages),
+        # Le store persistant connaît le nombre sans charger tous les messages
+        # des listes ; l'ancien calcul reste le repli des autres implémentations.
+        message_count=(
+            conversation.message_count
+            if conversation.message_count is not None
+            else len(conversation.messages)
+        ),
         messages=messages,
     )
 
@@ -174,6 +181,21 @@ async def get_conversation(
     return _conversation_dto(conversation, include_messages=True)
 
 
+@router.patch("/conversations/{conversation_id}/archive", response_model=ConversationDto)
+async def archive_conversation(
+    conversation_id: str,
+    payload: ArchiveConversationRequest,
+    ctx: AuthContext = Depends(get_auth_context),
+    store=Depends(get_conversations),
+) -> ConversationDto:
+    """Archive / désarchive une conversation appartenant au `sub` authentifié."""
+    try:
+        conversation = store.archive(ctx.sub, conversation_id, payload.archived)
+    except (ConversationNotFoundError, OwnershipDeniedError) as exc:
+        raise _store_error(exc) from None
+    return _conversation_dto(conversation)
+
+
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_conversation(
     conversation_id: str,
@@ -255,6 +277,7 @@ async def analyze_vision(
     image_consent: bool = Form(False, alias="imageConsent"),
     language: Language = Form("fr"),
     analysis_id: str | None = Form(None, alias="analysisId"),
+    question: str | None = Form(None),
     ctx: AuthContext = Depends(get_auth_context),
     service: VisionService = Depends(get_vision),
 ) -> VisionAnalysisResponse:
@@ -265,4 +288,5 @@ async def analyze_vision(
         language=language,
         dev_mode=ctx.dev_mode,
         analysis_id=analysis_id,
+        question=question,
     )

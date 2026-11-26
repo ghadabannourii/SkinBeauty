@@ -1,0 +1,16 @@
+# Override utilisé par la pile E2E locale (project `skinbeauty-e2e`).
+#
+# Deux écarts par rapport à docker-compose.yml :
+#   - MongoDB n'expose pas 27017 sur l'hôte : un autre conteneur (`backend-mongo-1`)
+#     occupe déjà ce port dans l'environnement de test. Les microservices
+#     l'atteignent par le réseau Compose (`mongodb://mongo:27017`).
+#   - Grafana est exposé en 3005 pour ne pas collisionner avec d'autres services.
+#
+# Ce fichier était présent lors du démarrage initial de la pile (voir les labels
+# `com.docker.compose.project.config_files` des conteneurs) ; il est recréé ici
+# pour rendre la restauration reproductible sans toucher aux volumes de données.
+services:
+  mongo:
+    ports: !reset []
+  grafana:
+    ports: !reset ["3005:3000"]

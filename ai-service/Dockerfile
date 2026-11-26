@@ -14,7 +14,9 @@ COPY knowledge_base/ ./knowledge_base/
 COPY scripts/ ./scripts/
 
 # Aucun secret dans l'image ; configuration fournie au runtime.
-RUN useradd --create-home --uid 10001 aiuser && chown -R aiuser:aiuser /app
+RUN useradd --create-home --uid 10001 aiuser \
+    && mkdir -p /data/ai /data/chroma \
+    && chown -R aiuser:aiuser /app /data
 USER aiuser
 
 EXPOSE 8000

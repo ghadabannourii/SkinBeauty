@@ -201,6 +201,15 @@ export class RoutinesService {
     userId: number,
     dto: UpdateStepsDto,
   ): Promise<RoutineDocument> {
+    // Le drag-and-drop du frontend renvoie une séquence 1..n sans doublon.
+    // Refuser toute autre séquence évite un ordre ambigu persisté en MongoDB.
+    const orders = dto.steps.map((step) => step.order);
+    if (orders.some((order, index) => order !== index + 1)) {
+      throw new BadRequestException(
+        'orders doit être une séquence unique et consécutive commençant à 1',
+      );
+    }
+
     const routine = await this.findByUserId(userId);
     // On archive l'état avant édition pour retraçable la modification manuelle.
     await this.archiveVersion(routine, 'MANUAL_EDIT');

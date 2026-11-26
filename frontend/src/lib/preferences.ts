@@ -37,7 +37,9 @@ export function readPreferences(userId: number, fallback: UiPreferences): UiPref
     const parsed = JSON.parse(raw) as Partial<UiPreferences>;
     return {
       name: typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : fallback.name,
-      skin: SKIN_TYPES.includes(parsed.skin as SkinType) ? (parsed.skin as SkinType) : fallback.skin,
+      skin: SKIN_TYPES.includes(parsed.skin as SkinType)
+        ? (parsed.skin as SkinType)
+        : fallback.skin,
       picked: Array.isArray(parsed.picked)
         ? parsed.picked.filter((goal): goal is BeautyGoal =>
             BEAUTY_GOALS.includes(goal as BeautyGoal),

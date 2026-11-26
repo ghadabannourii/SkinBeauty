@@ -14,6 +14,8 @@ import { getAccessToken } from "./keycloak";
 // Si vide → on utilise des chemins relatifs (proxy Vite en dev)
 const PROFIL_BASE = import.meta.env.VITE_PROFIL_API_URL ?? "";
 const ROUTINE_BASE = import.meta.env.VITE_ROUTINE_API_URL ?? "";
+// AI_BASE pointe sur la Gateway (proxy Vite `/api/v1/ai` en dev).
+const AI_BASE = import.meta.env.VITE_AI_API_URL ?? "";
 
 // ─── Types miroir des entités backend ────────────────────────────────────────
 
@@ -53,7 +55,9 @@ export interface AlerteConflit {
  * profil-ms renvoie `dateCreation` ; garder `dateAlerte` en repli évite de
  * casser les anciennes réponses/documents qui utilisaient cet alias.
  */
-export function formatAlerteDate(alerte: Pick<AlerteConflit, "dateCreation" | "dateAlerte">): string {
+export function formatAlerteDate(
+  alerte: Pick<AlerteConflit, "dateCreation" | "dateAlerte">,
+): string {
   const raw = [alerte.dateCreation, alerte.dateAlerte].find(
     (value) => typeof value === "string" && value.trim() !== "",
   );
@@ -89,6 +93,26 @@ export interface Routine {
   lastUpdatedAt?: string;
 }
 
+/** Suivi journalier persisté par routine-ms (collection routine_daily_progress). */
+export interface RoutineProgressEntry {
+  id?: string;
+  userId: number;
+  routineId: string;
+  date: string;
+  period: "AM" | "PM";
+  completedStepOrders: number[];
+  totalSteps: number;
+  completed: boolean;
+}
+
+export interface UpsertRoutineProgress {
+  date: string;
+  period: "AM" | "PM";
+  routineId: string;
+  completedStepOrders: number[];
+  totalSteps: number;
+}
+
 // ─── Helper fetch avec gestion d'erreur + injection JWT ──────────────────────
 
 async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
@@ -106,6 +130,10 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   }
 
   const res = await fetch(url, { ...options, headers });
+  return parseJsonResponse<T>(res);
+}
+
+async function parseJsonResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
     throw new Error(`${res.status}: ${text}`);
@@ -131,6 +159,19 @@ async function apiFetchText(url: string, options?: RequestInit): Promise<string>
     throw new Error(`${res.status}: ${text}`);
   }
   return res.text();
+}
+
+/**
+ * Variante multipart : le navigateur doit poser lui-même le boundary de
+ * Content-Type. Ajouter "application/json" casserait l'upload d'images.
+ */
+async function apiFetchForm<T>(url: string, body: FormData): Promise<T> {
+  const token = await getAccessToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { method: "POST", body, headers });
+  return parseJsonResponse<T>(res);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -284,6 +325,19 @@ export const routineApi = {
       method: "DELETE",
     }),
 
+  /** Lit le suivi du jour pour une période ; les cases reviennent du backend. */
+  getProgress: (userId: number, date: string, period: "AM" | "PM") =>
+    apiFetch<RoutineProgressEntry[]>(
+      `${ROUTINE_BASE}/routines/user/${userId}/progress?date=${encodeURIComponent(date)}&period=${period}`,
+    ),
+
+  /** Persiste les étapes accomplies ; le backend recalcule `completed`. */
+  upsertProgress: (userId: number, payload: UpsertRoutineProgress) =>
+    apiFetch<RoutineProgressEntry>(`${ROUTINE_BASE}/routines/user/${userId}/progress`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   health: () => apiFetch<{ status: string; service: string }>(`${ROUTINE_BASE}/health`),
 };
 
@@ -293,4 +347,153 @@ export const routineApi = {
 
 export const configApi = {
   getWelcome: () => apiFetchText(`${PROFIL_BASE}/welcome`),
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ASSISTANT IA (Gateway → ai-service) — miroir des DTO camelCase du backend
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface AiCitation {
+  sourceId: string;
+  title: string;
+  chunkId: string;
+  score: number;
+  extrait: string;
+}
+
+export interface AiMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  language: string;
+  createdAt: string;
+  citations: AiCitation[];
+  toolCalls: Array<{ name: string; decision: string; reason?: string; resultSummary?: string }>;
+}
+
+export interface AiConversation {
+  id: string;
+  title: string;
+  language: string;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string | null;
+  messageCount: number;
+  messages?: AiMessage[];
+}
+
+export interface AiConversationPage {
+  items: AiConversation[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  links: { self: string; next: string | null; prev: string | null };
+}
+
+export interface AiChatResponse {
+  conversationId: string;
+  messageId: string;
+  answer: string;
+  language: string;
+  status: "ANSWER" | "REFUSAL" | "REFERRAL" | "INSUFFICIENT_EVIDENCE";
+  citations: AiCitation[];
+  limitations: string[];
+  modelVersion: string;
+  degraded: boolean;
+  toolCalls: Array<{ name: string; decision: string }>;
+  devMode: boolean;
+  safetyReasons: string[];
+}
+
+export interface AiVisionQualityCheck {
+  name: string;
+  passed: boolean | null;
+  detail: string;
+}
+
+/** Miroir du contrat QUALITY_ONLY : aucun score, pathologie ou âge de peau. */
+export interface AiVisionResponse {
+  analysisId: string;
+  status: "QUALITY_ONLY";
+  imageQuality: {
+    status: "ACCEPTED" | "REJECTED" | "PARTIAL";
+    checks: AiVisionQualityCheck[];
+    warnings: string[];
+  };
+  detectedFeatures: unknown[];
+  confidence: null;
+  modelVersion: "none";
+  limitations: string[];
+  explanation: string;
+  recommendations: string[];
+  questionReceived: boolean;
+  questionStatus: "NOT_INTERPRETED";
+  createdAt: string;
+  devMode: boolean;
+}
+
+export interface AnalyzeVisionInput {
+  images: File[];
+  consent: boolean;
+  question?: string;
+  language?: string;
+  analysisId?: string;
+}
+
+export const aiApi = {
+  /** Le `sub` est déduit côté backend du JWT : aucun userId n'est transmis. */
+  chat: (payload: { conversationId?: string; message: string; language?: string }) =>
+    apiFetch<AiChatResponse>(`${AI_BASE}/api/v1/ai/chat`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /**
+   * Contrôle qualité d'images uniquement. La question est transmise pour la UX
+   * mais le backend la marque explicitement NOT_INTERPRETED.
+   */
+  analyzeVision: ({
+    images,
+    consent,
+    question,
+    language = "fr",
+    analysisId,
+  }: AnalyzeVisionInput) => {
+    const body = new FormData();
+    images.forEach((image) => body.append("files", image, image.name));
+    body.append("imageConsent", String(consent));
+    body.append("language", language);
+    if (question?.trim()) body.append("question", question.trim());
+    if (analysisId) body.append("analysisId", analysisId);
+    return apiFetchForm<AiVisionResponse>(`${AI_BASE}/api/v1/ai/vision/analyze`, body);
+  },
+
+  listConversations: (archived = false, page = 1, pageSize = 20) =>
+    apiFetch<AiConversationPage>(
+      `${AI_BASE}/api/v1/ai/conversations?page=${page}&pageSize=${pageSize}&archived=${archived}`,
+    ),
+
+  createConversation: (payload: { title?: string; language?: string }) =>
+    apiFetch<AiConversation>(`${AI_BASE}/api/v1/ai/conversations`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getConversation: (id: string) =>
+    apiFetch<AiConversation>(`${AI_BASE}/api/v1/ai/conversations/${encodeURIComponent(id)}`),
+
+  setArchived: (id: string, archived: boolean) =>
+    apiFetch<AiConversation>(
+      `${AI_BASE}/api/v1/ai/conversations/${encodeURIComponent(id)}/archive`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ archived }),
+      },
+    ),
+
+  deleteConversation: (id: string) =>
+    apiFetch<void>(`${AI_BASE}/api/v1/ai/conversations/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 };

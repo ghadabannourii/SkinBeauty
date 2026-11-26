@@ -38,6 +38,45 @@ async def test_valid_image_returns_quality_only(dev_client):
     assert body["imageQuality"]["checks"]
 
 
+async def test_question_is_received_but_never_interpreted_or_echoed(dev_client):
+    marker = "QUESTION_SENSIBLE_12345"
+    response = await post_vision(dev_client, question=f"  {marker}  ")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["questionReceived"] is True
+    assert body["questionStatus"] == "NOT_INTERPRETED"
+    assert "Question reçue mais non interprétée" in body["explanation"]
+    assert "Question reçue mais non interprétée" in " ".join(body["limitations"])
+    assert marker not in response.text
+    assert body["status"] == "QUALITY_ONLY"
+
+
+async def test_missing_or_blank_question_is_not_marked_received(dev_client):
+    without = (await post_vision(dev_client)).json()
+    blank = (await post_vision(dev_client, question="   \n\t")).json()
+    for body in (without, blank):
+        assert body["questionReceived"] is False
+        assert body["questionStatus"] == "NOT_INTERPRETED"
+        assert "non interprétée" not in body["explanation"]
+
+
+async def test_oversized_question_rejected_without_echo(dev_client):
+    oversized = "x" * 501
+    response = await post_vision(dev_client, question=oversized)
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert oversized not in response.text
+
+
+async def test_arabic_question_notice_is_language_aware(dev_client):
+    response = await post_vision(dev_client, language="ar", question="هل هذه أزمة؟")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["questionReceived"] is True
+    assert "لم تتم تفسيره" in body["explanation"]
+    assert "هل هذه أزمة؟" not in response.text
+
+
 async def test_no_diagnosis_fields_or_claims(dev_client):
     response = await post_vision(dev_client)
     body = response.json()

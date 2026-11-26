@@ -10,6 +10,9 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 const PROFIL_TARGET = process.env.PROFIL_API_TARGET ?? "http://localhost:8081";
 const ROUTINE_TARGET = process.env.ROUTINE_API_TARGET ?? "http://localhost:3001";
 const KEYCLOAK_TARGET = process.env.KEYCLOAK_TARGET ?? "http://localhost:8099";
+// Le chatbot passe par la Gateway (9999), contrairement aux proxys historiques
+// qui contournent la passerelle pour profil-ms / routine-ms.
+const AI_TARGET = process.env.AI_API_TARGET ?? "http://localhost:9999";
 
 const proxy = {
   // Proxy vers profil-ms (évite les problèmes CORS)
@@ -17,6 +20,8 @@ const proxy = {
   "/analyses": { target: PROFIL_TARGET, changeOrigin: true },
   "/alertes": { target: PROFIL_TARGET, changeOrigin: true },
   "/welcome": { target: PROFIL_TARGET, changeOrigin: true },
+  // Déclaré AVANT "/api" : sinon le préfixe générique capturerait /api/v1/ai/**.
+  "/api/v1/ai": { target: AI_TARGET, changeOrigin: true },
   // API versionnée d'identité (/api/v1/me/profile). Temporaire : bascule
   // vers la Gateway seule en phase 8 (suppression des proxys contournants).
   "/api": { target: PROFIL_TARGET, changeOrigin: true },

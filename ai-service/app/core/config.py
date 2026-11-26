@@ -13,6 +13,10 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Valeur partagée avec le repository conversationnel (singleton sans settings
+# injectés). Les tests peuvent imposer `AI_CONVERSATIONS_DB=:memory:`.
+DEFAULT_CONVERSATIONS_DB = "./data/conversations.sqlite3"
+
 
 class Settings(BaseSettings):
     """Paramètres de l'AI service. Les noms de champs sont les noms d'env."""
@@ -56,6 +60,10 @@ class Settings(BaseSettings):
     AI_ENVIRONMENT: Literal["dev", "test", "staging", "production"] = "dev"
 
     # --- Limites opérationnelles ----------------------------------------
+    # Persistance conversationnelle : SQLite stdlib, aucun driver supplémentaire.
+    # `AI_CONVERSATIONS_DB=:memory:` reste disponible pour les tests isolés.
+    AI_CONVERSATIONS_DB: str = DEFAULT_CONVERSATIONS_DB
+
     AI_MAX_MESSAGE_CHARS: int = 4_000
     AI_MAX_HISTORY_TURNS: int = 10
     AI_TOOLS_ENABLED: bool = True

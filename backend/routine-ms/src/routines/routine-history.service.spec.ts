@@ -149,6 +149,42 @@ describe('RoutinesService — historique & suivi journalier', () => {
     );
   });
 
+  it('persiste l’ordre issu du drag-and-drop et recalcule les conflits', async () => {
+    const routine = routineFake();
+    findOneChain = chainable(routine);
+    routineModel.findOne.mockImplementation(() => findOneChain);
+    const reordered = [
+      { order: 1, category: 'cleanser', productName: 'B', activeIngredient: 'Y' },
+      { order: 2, category: 'serum', productName: 'A', activeIngredient: 'X' },
+    ];
+
+    await service.updateSteps(7, { period: 'AM', steps: reordered as never });
+
+    expect(routine.amSteps).toEqual(reordered);
+    expect(conflictDetectorService.detectConflicts).toHaveBeenCalledWith(
+      reordered,
+      routine.pmSteps,
+    );
+    expect(routine.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejette une séquence d’ordres dupliquée avant toute écriture MongoDB', async () => {
+    const routine = routineFake();
+    findOneChain = chainable(routine);
+    routineModel.findOne.mockImplementation(() => findOneChain);
+
+    await expect(
+      service.updateSteps(7, {
+        period: 'AM',
+        steps: [
+          { order: 1, category: 'cleanser', productName: 'A', activeIngredient: 'X' },
+          { order: 1, category: 'serum', productName: 'B', activeIngredient: 'Y' },
+        ] as never,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(routine.save).not.toHaveBeenCalled();
+  });
+
   it('retombe sur lastUpdatedAt si une ancienne version n’a pas de generatedAt', async () => {
     findOneChain = chainable(routineFake({ generatedAt: undefined }));
     routineModel.findOne.mockImplementation(() => findOneChain);

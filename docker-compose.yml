@@ -249,14 +249,18 @@ services:
       - PROFIL_API_TARGET=http://profil-ms:8081
       - ROUTINE_API_TARGET=http://routine-ms:3001
       - KEYCLOAK_TARGET=http://keycloak:8099
+      # Le chatbot passe par la Gateway : un seul point de vérification JWT.
+      - AI_API_TARGET=http://gateway:9999
     restart: unless-stopped
 
   # ═══════════════════════════════════════
   # AI — PROFIL OPTIONNEL (`--profile ai`)
   # Démarrage : docker compose --profile ai up --build
-  # ChromaDB est EMBARQUÉ dans ai-service via PersistentClient : la
-  # persistance est assurée par le volume `chroma_data`, pas par un 3e
-  # conteneur réseau. Le service fonctionne en mode dégradé sans Ollama.
+  # Le vector store est mémoire par défaut : `chromadb` est une dépendance
+  # OPTIONNELLE (non installée dans l'image). Forcer CHROMA_ENABLED=true sans
+  # cette dépendance fait échouer le démarrage (constaté en E2E). Le volume
+  # `chroma_data` est réservé à une installation future de chromadb.
+  # Le service démarre aussi en mode dégradé sans Ollama.
   # ═══════════════════════════════════════
 
   ollama:
@@ -283,15 +287,20 @@ services:
     environment:
       - OLLAMA_BASE_URL=http://ollama:11434
       - OLLAMA_ENABLED=true
-      - CHROMA_ENABLED=true
+      # Repli mémoire honnête : chromadb n'est pas dans requirements.txt.
+      # Passer à true uniquement après ajout de la dépendance et recalibrage RAG.
+      - CHROMA_ENABLED=false
       - CHROMA_PERSIST_DIR=/data/chroma
       - AI_AUTH_ENABLED=true
       - AI_JWT_ALGORITHM=RS256
-      - AI_JWT_ISSUER=http://keycloak:8099/realms/SkinBeautyRealm
+      # Liste fermée : interne (E2E) + navigateur (proxy Vite → Gateway).
+      - AI_JWT_ISSUER=http://keycloak:8099/realms/SkinBeautyRealm,http://localhost:8099/realms/SkinBeautyRealm
       - AI_JWKS_URL=http://keycloak:8099/realms/SkinBeautyRealm/protocol/openid-connect/certs
+      - AI_CONVERSATIONS_DB=/data/ai/conversations.sqlite3
       - AI_ENVIRONMENT=dev
     volumes:
       - chroma_data:/data/chroma
+      - ai_data:/data/ai
     depends_on:
       ollama:
         condition: service_healthy
@@ -311,3 +320,4 @@ volumes:
   grafana_data:
   ollama_data:
   chroma_data:
+  ai_data:

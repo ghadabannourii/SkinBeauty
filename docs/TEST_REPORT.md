@@ -1,6 +1,7 @@
 # Rapport de tests final — SkinBeauty / DeepSkyn
 
-> **Date** : 2026-11-20 · **Dernière exécution** : 00:35 UTC (run GitHub Actions `44638826563`)
+> **Date** : 2026-11-20 · **Dernière exécution historique** : 00:35 UTC (run GitHub Actions `44638826563`)
+> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état au 2026-11-20. Les phases 9–12 portent la régression courante à **312 tests exécutés, 0 échec** (détail §§6–7). Les rapports `docs/implementation/PHASE_9_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md`, `docs/implementation/PHASE_11_REPORT.md` et `docs/implementation/PHASE_12_REPORT.md` font foi pour les exécutions récentes.
 > **Règle appliquée** : seules les commandes réellement exécutées sont reportées. Aucun test n'a été ignoré, désactivé ou falsifié. Aucun `contextLoads()` vide ne subsiste. Aucun `continue-on-error` n'est utilisé pour masquer un échec.
 
 ---
@@ -87,7 +88,7 @@ Le log `[IdentityService] Réponse /me/profile invalide` affiché pendant les te
 | `test_prompt_injection.py` | 7 | Injection FR/EN/AR, RAG, outils, fuite de prompt |
 | `test_tools.py` | 17 | 7 outils read-only, schema, audit |
 | `test_rag.py` | 28 | Ingestion, chunking, retrieval, citations |
-| `test_vision.py` | 12 | Qualité d'image, consentement, pas de diagnostic |
+| `test_vision.py` | 16 | Qualité d'image, consentement, question non interprétée, pas de diagnostic |
 | `test_explain_and_scripts.py` | 14 | Explication, scripts CLI, régression d'import |
 
 Aucun service externe requis. Détail et métriques : `docs/AI_EVALUATION_REPORT.md`.
@@ -154,3 +155,63 @@ Ces absences sont des **risques résiduels explicites**, pas des réussites dég
 ## 5. Conclusion
 
 **247 tests automatisés passent, 0 échec** (36 Java + 49 NestJS + 11 Vitest + 151 Pytest), et la CI GitHub [`44638826563`](https://github.com/ghadabannourii/mini_projet/actions/runs/44638826563) est **verte sur 9 jobs / 9** avec 0 vulnérabilité de dépendance connue. La couverture est réelle mais inégale : excellente sur les contrôles de sécurité (identité, ownership, garde-fous IA), partielle sur le frontend (43,42 % de statements sous Vitest 5), absente sur E2E et intégration. Aucun résultat n'a été obtenu en désactivant un test ou en masquant une erreur. Le seuil de qualité atteint autorise une **démonstration PFE** ; il ne constitue pas une certification production.
+
+---
+
+## 6. Régressions des phases 9 et 10 (2026-11-26)
+
+| Couche | Commande | Résultat | Tests |
+|---|---|---|---|
+| `profil-ms` | `mvn -q test` | ✅ exit 0 | **38** |
+| `gateway` | `mvn -q test` | ✅ exit 0 | **6** |
+| `routine-ms` | `npm test -- --runInBand` + `npm run build` | ✅ 6 suites / 6, build OK | **53** |
+| Frontend | `npm test -- --run`, `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 41/41, tsc 0 erreur, lint 0 erreur / 6 avertissements préexistants, build OK | **41** |
+| `ai-service` | `python -m pytest -q` | ✅ exit 0 | **160** |
+| **TOTAL exécuté en phase 10** | — | **0 échec** | **298** |
+
+`eureka-server` et `config-server` (2 tests chacun) n'ont pas été relancés lors de la phase 10 ; leurs derniers résultats verts restent ceux de la section 2.1. La somme 298 ne les inclut donc pas.
+
+### Régressions de la phase 11 (2026-11-26)
+
+| Couche | Commande | Résultat | Tests |
+|---|---|---|---|
+| `profil-ms` | `mvn -q test` | ✅ exit 0 | **38** |
+| `gateway` | `mvn -q test` | ✅ exit 0 | **6** |
+| `routine-ms` | `npm test -- --runInBand` + `npm run build` | ✅ 6 suites / 6, build OK | **53** |
+| Frontend | `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 49/49 (10 fichiers), tsc 0 erreur, lint 0 erreur / 6 avertissements préexistants, build OK | **49** |
+| `ai-service` | `python -m pytest -q` | ✅ 164 passed | **164** |
+| Sécurité dépendances | `npm audit --audit-level=high` (frontend) | ✅ 0 vulnérabilité | — |
+| **TOTAL exécuté en phase 11** | — | **0 échec** | **310** |
+
+`eureka-server` et `config-server` ne sont toujours pas relancés ; la somme 310 ne les inclut pas. Les 12 tests supplémentaires sont : 4 Pytest (`test_vision.py`), 2 Vitest (`api.test.ts`), 3 Vitest (`AiMarkdown.test.tsx`) et 3 Vitest (`ChatPanel.test.tsx`).
+
+### Régressions de la phase 12 (2026-11-26)
+
+| Couche | Commande | Résultat | Tests |
+|---|---|---|---|
+| `profil-ms` | `mvn -q test` | ✅ exit 0 | **38** |
+| `gateway` | `mvn -q test` | ✅ exit 0 | **6** |
+| `routine-ms` | `npm test -- --runInBand` | ✅ 6 suites / 6 | **53** |
+| Frontend | `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 51/51 (10 fichiers), tsc 0 erreur, lint 0 erreur / 6 avertissements préexistants, build OK | **51** |
+| `ai-service` | `python -m pytest -q` | ✅ 164 passed | **164** |
+| Sécurité dépendances | `npm audit --audit-level=high` (frontend) | ✅ 0 vulnérabilité | — |
+| CI lockfile | `npx npm@10.8.2 ci --dry-run` et `npm ci --dry-run` (frontend) | ✅ exit 0 avec npm 10 et npm 11 | — |
+| CI workflows | `yaml.safe_load` sur `.github/workflows/*.yml` | ✅ 2 fichiers valides | — |
+| **TOTAL exécuté en phase 12** | — | **0 échec** | **312** |
+
+Les 2 tests Vitest supplémentaires sont dans `pkce.test.ts` (`normalizeRopcUsername`) et corrigent la troncature de l'email en mode ROPC démonstration. Détail des preuves live (images Wikimedia, probe Gateway, navigateur, logs, SQLite) : `docs/implementation/PHASE_12_REPORT.md`.
+
+### Preuves live complémentaires
+
+| Contrôle | Résultat |
+|---|---|
+| `sb_verify_phase2.py` (pile live, MongoDB) | ✅ `ORDER_PERSISTED [1,2,3,4]`, `PROGRESS_PERSISTED [1]`, `RESULT OK` |
+| `sb_issuer_probe.py` (deux issuers Keycloak) | ✅ `401` → `200` sur profil-ms, routine-ms et Gateway |
+| Parcours PKCE navigateur + MySQL | ✅ compte créé, `POST /me/profile` 201, ligne id 15 |
+| `sb_phase10_probe.py phase1` (Gateway + JWT réel) | ✅ `401` sans token, `201`, chat `REFUSAL`, messages `['user','assistant']`, archive |
+| `docker compose restart ai-service` puis `phase2` | ✅ conversations/messages/archives relus, `DELETE 204`, `GET 404`, `RESULT OK` |
+| Proxy Vite `/api/v1/ai/**` → Gateway | ✅ `200` avec Bearer JWT |
+| Parcours navigateur `/chat` | ✅ conversation backend, refus de sécurité affiché, suppression via l'UI |
+| `git diff --check` | ✅ 0 erreur |
+
+Les lacunes de la section 3 restent ouvertes : aucun Playwright, aucun Testcontainers, aucun appel Ollama/Chroma réel, jeu doré RAG de 8 cas. Le chatbot vérifié en navigateur exerce uniquement le chemin de **refus de sécurité** backend ; aucune réponse générée par un modèle n'est revendiquée. La phase 11 ajoute le parcours vision `QUALITY_ONLY` avec question non interprétée, couvert par Vitest/RTL et par les tests Pytest, sans appel Groq ni diagnostic. Détails : `docs/implementation/PHASE_9_REPORT.md`, `docs/implementation/PHASE_10_REPORT.md` et `docs/implementation/PHASE_11_REPORT.md`.

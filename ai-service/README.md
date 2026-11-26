@@ -65,6 +65,7 @@ docker run --rm -p 8000:8000 --env-file .env skinbeauty-ai
 | `AI_DEV_SUB` | `dev-local-sub` | **Uniquement** si `AI_AUTH_ENABLED=false` (interdit en production) |
 | `AI_ENVIRONMENT` | `dev` | `production` + auth désactivée → refus au démarrage |
 | `AI_MAX_MESSAGE_CHARS` / `AI_MAX_HISTORY_TURNS` | `4000` / `10` | Bornes conversation |
+| `AI_CONVERSATIONS_DB` | `./data/conversations.sqlite3` | Base SQLite des conversations (`:memory:` **uniquement** pour les tests). Ouverte au démarrage : un chemin non inscriptible fait échouer le service |
 | `AI_TOOLS_ENABLED` | `true` | Registre désactivable |
 | `AI_VERSION` | `0.1.0-foundations` | Version renvoyée par `/health` |
 
@@ -81,11 +82,12 @@ rester en BFF/PKCE et stocker le token en mémoire). Les réponses indiquent
 | GET | `/health` | État du service (`UP`/`DEGRADED`), Ollama et vector store ; `?strict=true` → 503 si dégradé |
 | GET | `/metrics` | Compteurs agrégés Prometheus-like, **sans PII** |
 | POST | `/chat` | Assistant (conversation créée si absente) |
-| GET/POST | `/conversations` | Liste paginée / création |
+| GET/POST | `/conversations` | Liste paginée (`?archived=true`) / création |
 | GET/DELETE | `/conversations/{id}` | Lecture / suppression, ownership `sub` strict |
+| PATCH | `/conversations/{id}/archive` | `{"archived": true|false}` — archivage réversible, ownership `sub` strict |
 | POST | `/knowledge/ingest` | Ingestion multipart audité (rôle admin) |
 | POST | `/analysis/explain` | Explication de faits fournis par l'appelant |
-| POST | `/vision/analyze` | Qualité d'image uniquement (1–5 images, consentement requis) |
+| POST | `/vision/analyze` | Qualité d'image uniquement (1–5 images, consentement requis, `question?` non interprétée) |
 
 Erreurs uniformes : `{"detail", "code", "request_id", "details", "path", "timestamp", "retryable"}`.
 `request_id` reprend `X-Correlation-Id` si fourni. Les erreurs de validation
@@ -114,7 +116,10 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
   PII. Le LLM **demande**, le backend **décide**.
 - **Vision** : `QUALITY_ONLY`, `detectedFeatures=[]`, `confidence=null`, aucun
   score/pathologie/âge de peau. Aucune inférence tant qu'aucun modèle n'a été
-  audité (voir `knowledge_base/MODEL_AUDIT.md`).
+  audité (voir `knowledge_base/MODEL_AUDIT.md`). Le champ `question` est accepté
+  (≤ 500 caractères) mais renvoie `questionReceived=true` et
+  `questionStatus="NOT_INTERPRETED"` : son texte n'est ni renvoyé ni stocké ni
+  transmis à un modèle.
 - **Identité / logs** : `sub` haché dans l'audit, aucun prompt, token, image ou
   donnée de santé dans les logs/métriques.
 
@@ -131,10 +136,12 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
 
 ## 6. Limitations honnêtes
 
-1. **Mémoire conversationnelle en mémoire** : les conversations disparaissent
-   au redémarrage et le service est mono-process. La production exige une table
-   persistante `conversations/messages` indexée par `user_sub` et un nettoyage
-   conforme à la rétention.
+1. **Conversations persistées mais mono-instance** : SQLite (`AI_CONVERSATIONS_DB`,
+   tables `conversations`/`messages` indexées par `owner_sub`, cascade au DELETE)
+   survit au redémarrage du conteneur ; plusieurs réplicas partageant le même
+   fichier ne sont **pas** supportés. Aucune politique de rétention, ni audit
+   d'accès aux conversations, ni base partagée en production. Le vector store
+   RAG reste, lui, en mémoire (`CHROMA_ENABLED=false`).
 2. **Ingest 202 synchrone** : `jobId` est un suivi local (`app/workers/jobs.py`),
    pas une vraie tâche RabbitMQ/Celery.
 3. **Embeddings de repli lexicaux** (`DeterministicEmbedder`) : ils servent aux
@@ -150,5 +157,7 @@ Pydantic produisent un **400** `VALIDATION_ERROR` (conformément au contrat
 6. **Aucun modèle vision validé** : aucun diagnostic, score ou prédiction
    pathologique n'est produit, volontairement.
 
-Aucune modification n'a été apportée hors de `ai-service/` : ce service
-s'ajoute au dépôt sans toucher au frontend, au backend ni aux contrats existants.
+Depuis la phase 10, le frontend appelle ces routes via la Gateway
+(`/api/v1/ai/**`, route `order=0`) et le service est déployé par le profil
+Compose `ai`. Voir `docs/implementation/PHASE_10_REPORT.md` pour les preuves
+d'exécution (API, redémarrage, navigateur) et les limitations restantes.

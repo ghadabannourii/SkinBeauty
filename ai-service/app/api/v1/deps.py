@@ -6,7 +6,7 @@ from fastapi import Depends
 
 from ...core.config import Settings, get_settings
 from ...core.security import AuthContext, get_auth_context
-from ...repositories.conversation_store import InMemoryConversationStore, get_conversation_store
+from ...repositories.conversation_store import ConversationStore, get_conversation_store
 from ...repositories.vector_store import VectorStore, get_vector_store
 from ...services.chat_service import ChatService, ExplanationService
 from ...services.citation_service import CitationService
@@ -54,7 +54,7 @@ def get_registry() -> ToolRegistry:
     return get_tool_registry()
 
 
-def get_conversations(settings: Settings = Depends(get_settings)) -> InMemoryConversationStore:
+def get_conversations(settings: Settings = Depends(get_settings)) -> ConversationStore:
     store = get_conversation_store()
     # Borne configurable au premier usage (store partagé).
     store._max_history_turns = settings.AI_MAX_HISTORY_TURNS
@@ -66,7 +66,7 @@ def get_chat_service(
     llm: OllamaClient = Depends(get_ollama),
     rag: RagService = Depends(get_rag),
     registry: ToolRegistry = Depends(get_registry),
-    conversations: InMemoryConversationStore = Depends(get_conversations),
+    conversations: ConversationStore = Depends(get_conversations),
 ) -> ChatService:
     return ChatService(settings, llm, rag, registry, conversations)
 

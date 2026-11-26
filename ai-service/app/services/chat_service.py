@@ -15,7 +15,7 @@ from ..core.security import AuthContext
 from ..models.documents import utc_now
 from ..repositories.audit_log import InMemoryAuditLog, get_audit_log
 from ..repositories.conversation_store import (
-    InMemoryConversationStore,
+    ConversationStore,
     OwnershipDeniedError,
 )
 from ..schemas.analysis import ExplanationResponse, ExplainRequest
@@ -47,7 +47,7 @@ class ChatService:
         llm: OllamaClient,
         rag: RagService,
         registry: ToolRegistry,
-        conversations: InMemoryConversationStore,
+        conversations: ConversationStore,
         audit: InMemoryAuditLog | None = None,
     ) -> None:
         self.settings = settings
