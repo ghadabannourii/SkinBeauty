@@ -76,6 +76,9 @@ export interface RoutineStep {
   notes: string;
 }
 
+/** Étape à créer : l'ordre est calculé par routine-ms, jamais par le client. */
+export type NewRoutineStep = Omit<RoutineStep, "order">;
+
 export interface Conflict {
   ingredientA: string;
   ingredientB: string;
@@ -403,6 +406,26 @@ export const routineApi = {
       method: "PUT",
       body: JSON.stringify({ period, steps }),
     }),
+
+  /** Ajoute une étape ; l'ordre est calculé côté backend. */
+  addStep: (userId: number, period: "AM" | "PM", step: NewRoutineStep) =>
+    apiFetch<Routine>(`${ROUTINE_BASE}/routines/user/${userId}/steps`, {
+      method: "POST",
+      body: JSON.stringify({
+        period,
+        category: step.category,
+        productName: step.productName,
+        activeIngredient: step.activeIngredient,
+        notes: step.notes,
+      }),
+    }),
+
+  /** Supprime l'étape à cet ordre ; `period` lève l'ambiguïté AM/PM. */
+  deleteStep: (userId: number, order: number, period?: "AM" | "PM") =>
+    apiFetch<Routine>(
+      `${ROUTINE_BASE}/routines/user/${userId}/steps/${order}${period ? `?period=${period}` : ""}`,
+      { method: "DELETE" },
+    ),
 
   delete: (userId: number) =>
     apiFetch<{ message: string }>(`${ROUTINE_BASE}/routines/user/${userId}`, {

@@ -22,6 +22,11 @@ import {
 import { RoutinesService } from './routines.service';
 import { GenerateRoutineDto } from './dto/generate-routine.dto';
 import { UpdateStepsDto } from './dto/update-steps.dto';
+import {
+  AddStepDto,
+  DeleteStepQueryDto,
+  StepOrderPipe,
+} from './dto/add-step.dto';
 import { HistoryQueryDto } from './dto/routine-history.dto';
 import {
   ProgressQueryDto,
@@ -34,7 +39,7 @@ import { CurrentUser } from '../auth/current-user.interface';
  * Contrôleur REST exposant les endpoints de gestion des routines.
  *
  * Base path : /routines
- * Ces 8 routes sont figées par le contrat d'API SkinBeauty —
+ * Ces routes sont figées par le contrat d'API SkinBeauty —
  * profil-ms les appelle via OpenFeign avec exactement ces chemins.
  */
 @ApiTags('routines')
@@ -174,6 +179,48 @@ export class RoutinesController {
     @Body() dto: UpdateStepsDto,
   ) {
     return this.routinesService.updateSteps(userId, dto);
+  }
+
+  // ─── POST /routines/user/:userId/steps ──────────────────────
+  @Post('user/:userId/steps')
+  @ApiOperation({
+    summary: 'Ajoute une étape à la période AM ou PM',
+    description:
+      "L'ordre est calculé côté serveur (fin de la période). " +
+      'Les conflits sont recalculés comme pour le remplacement complet.',
+  })
+  @ApiParam({ name: 'userId', type: Number })
+  @ApiBody({ type: AddStepDto })
+  @ApiResponse({ status: 201, description: 'Étape ajoutée' })
+  @ApiResponse({ status: 400, description: 'Payload invalide' })
+  @ApiResponse({ status: 404, description: 'Routine introuvable' })
+  async addStep(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Body() dto: AddStepDto,
+  ) {
+    return this.routinesService.addStep(userId, dto);
+  }
+
+  // ─── DELETE /routines/user/:userId/steps/:order ─────────────
+  @Delete('user/:userId/steps/:order')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Supprime l'étape d'un ordre donné et réindexe la période",
+    description:
+      "La query `period` (AM|PM) est optionnelle : sans elle, l'ordre est résolu " +
+      'dans AM puis dans PM. Les conflits sont recalculés après suppression.',
+  })
+  @ApiParam({ name: 'userId', type: Number })
+  @ApiParam({ name: 'order', type: Number, description: "Ordre métier de l'étape" })
+  @ApiResponse({ status: 200, description: 'Étape supprimée et ordres réindexés' })
+  @ApiResponse({ status: 400, description: 'Ordre invalide ou introuvable' })
+  @ApiResponse({ status: 404, description: 'Routine introuvable' })
+  async removeStep(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Param('order', StepOrderPipe) order: number,
+    @Query() query: DeleteStepQueryDto,
+  ) {
+    return this.routinesService.removeStep(userId, order, query.period);
   }
 
   // ─── DELETE /routines/user/:userId ──────────────────────────

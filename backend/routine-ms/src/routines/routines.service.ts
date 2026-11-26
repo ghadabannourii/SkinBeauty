@@ -21,6 +21,7 @@ import {
 } from './schemas/routine-daily-progress.schema';
 import { GenerateRoutineDto } from './dto/generate-routine.dto';
 import { UpdateStepsDto } from './dto/update-steps.dto';
+import { AddStepDto } from './dto/add-step.dto';
 import { UpsertProgressDto } from './dto/routine-progress.dto';
 import { RecommendationService } from '../ai-engine/recommendation.service';
 import { ConflictDetectorService } from '../ai-engine/conflict-detector.service';
@@ -231,6 +232,102 @@ export class RoutinesService {
     const saved = await routine.save();
 
     // Publication si nouveau conflit HIGH
+    if (this.conflictDetectorService.hasHighSeverityConflict(routine.conflicts)) {
+      await this.conflictProducerService.publishHighConflict(
+        userId,
+        (saved._id as unknown as string).toString(),
+        routine.conflicts,
+      );
+    }
+
+    return saved;
+  }
+
+  /**
+   * Ajoute une étape en fin de période AM ou PM.
+   * L'ordre n'est jamais fourni par le client : il est calculé ici pour
+   * garantir une séquence 1..n sans doublon, comme pour updateSteps().
+   */
+  async addStep(userId: number, dto: AddStepDto): Promise<RoutineDocument> {
+    const routine = await this.findByUserId(userId);
+    await this.archiveVersion(routine, 'MANUAL_EDIT');
+
+    const steps = dto.period === 'AM' ? routine.amSteps : routine.pmSteps;
+    steps.push({
+      order: steps.length + 1,
+      category: dto.category,
+      productName: dto.productName,
+      activeIngredient: dto.activeIngredient,
+      notes: dto.notes ?? '',
+    } as any);
+
+    // Même recalcul que PUT /steps : AM + PM sont analysés ensemble.
+    routine.conflicts = this.conflictDetectorService.detectConflicts(
+      routine.amSteps,
+      routine.pmSteps,
+    ) as any;
+
+    routine.lastUpdatedAt = new Date();
+    const saved = await routine.save();
+
+    if (this.conflictDetectorService.hasHighSeverityConflict(routine.conflicts)) {
+      await this.conflictProducerService.publishHighConflict(
+        userId,
+        (saved._id as unknown as string).toString(),
+        routine.conflicts,
+      );
+    }
+
+    return saved;
+  }
+
+  /**
+   * Supprime l'étape située à `order` puis réindexe la période concernée.
+   * Sans `period` explicite, on résout l'ordre dans AM d'abord, puis dans PM
+   * (l'endpoint historique `/steps/:order` ne porte pas de période).
+   */
+  async removeStep(
+    userId: number,
+    order: number,
+    period?: 'AM' | 'PM',
+  ): Promise<RoutineDocument> {
+    if (!Number.isInteger(order) || order < 1) {
+      throw new BadRequestException('order doit être un entier positif');
+    }
+
+    const routine = await this.findByUserId(userId);
+    const resolvedPeriod: 'AM' | 'PM' =
+      period ?? (order <= routine.amSteps.length ? 'AM' : 'PM');
+    const steps =
+      resolvedPeriod === 'AM' ? routine.amSteps : routine.pmSteps;
+
+    if (order > steps.length) {
+      throw new BadRequestException(
+        `Aucune étape ${resolvedPeriod} à l'ordre ${order}`,
+      );
+    }
+
+    await this.archiveVersion(routine, 'MANUAL_EDIT');
+
+    steps.splice(order - 1, 1);
+    // Réindexation 1..n : les ordres métier restent persistés, sans trou.
+    steps.forEach((step, index) => {
+      const mutable = step as any;
+      if (typeof mutable.set === 'function') {
+        mutable.set('order', index + 1);
+      } else {
+        mutable.order = index + 1;
+      }
+    });
+
+    routine.conflicts = this.conflictDetectorService.detectConflicts(
+      routine.amSteps,
+      routine.pmSteps,
+    ) as any;
+
+    routine.lastUpdatedAt = new Date();
+    const saved = await routine.save();
+
     if (this.conflictDetectorService.hasHighSeverityConflict(routine.conflicts)) {
       await this.conflictProducerService.publishHighConflict(
         userId,

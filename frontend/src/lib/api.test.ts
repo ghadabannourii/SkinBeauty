@@ -348,3 +348,70 @@ describe("couche API — abonnement et paiements", () => {
     ]);
   });
 });
+
+describe("couche API — ajout et suppression d'étapes de routine", () => {
+  beforeEach(() => {
+    tokenMock.mockResolvedValue("jwt-de-test");
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
+  });
+
+  it("addStep envoie un corps plat sans ordre et retourne la routine mise à jour", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          userId: 7,
+          amSteps: [{ order: 2, category: "serum" }],
+          pmSteps: [],
+          conflicts: [],
+        }),
+        { status: 201 },
+      ),
+    );
+
+    const routine = await routineApi.addStep(7, "AM", {
+      category: "serum",
+      productName: "Sérum niacinamide",
+      activeIngredient: "Niacinamide",
+      notes: "Matin uniquement",
+    });
+
+    expect(routine.amSteps[0].order).toBe(2);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/routines/user/7/steps");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      period: "AM",
+      category: "serum",
+      productName: "Sérum niacinamide",
+      activeIngredient: "Niacinamide",
+      notes: "Matin uniquement",
+    });
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
+  });
+
+  it("deleteStep transmet la période pour cibler AM ou PM", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ userId: 7, amSteps: [], pmSteps: [] }), {
+        status: 200,
+      }),
+    );
+
+    await routineApi.deleteStep(7, 3, "PM");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/routines/user/7/steps/3?period=PM");
+    expect(init.method).toBe("DELETE");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
+  });
+
+  it("deleteStep sans période appelle l'endpoint nu et propage les erreurs", async () => {
+    fetchMock.mockResolvedValue(new Response("Aucune étape AM à l'ordre 9", { status: 400 }));
+
+    await expect(routineApi.deleteStep(7, 9)).rejects.toThrow("400: Aucune étape AM à l'ordre 9");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/routines/user/7/steps/9");
+    expect(init.method).toBe("DELETE");
+  });
+});

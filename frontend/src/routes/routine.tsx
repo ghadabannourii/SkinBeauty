@@ -11,11 +11,12 @@ import {
   Trash2,
   Save,
   Edit,
+  Plus,
 } from "lucide-react";
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { utilisateurApi, routineApi } from "@/lib/api";
-import type { RoutineStep, Conflict } from "@/lib/api";
+import type { RoutineStep, Conflict, NewRoutineStep } from "@/lib/api";
 import {
   isRoutineComplete,
   ordersToDisplayProgress,
@@ -48,6 +49,23 @@ export const Route = createFileRoute("/routine")({
   component: Routine,
 });
 
+/** Catégories acceptées par routine-ms (mirroir du schéma Mongo). */
+const STEP_CATEGORIES = [
+  "cleanser",
+  "serum",
+  "moisturizer",
+  "sunscreen",
+  "treatment",
+  "toner",
+] as const;
+
+const emptyNewStep = (): NewRoutineStep => ({
+  category: "cleanser",
+  productName: "",
+  activeIngredient: "",
+  notes: "",
+});
+
 function Routine() {
   const [time, setTime] = useState<"AM" | "PM">("AM");
   const [open, setOpen] = useState<number | null>(0);
@@ -62,6 +80,8 @@ function Routine() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingStepIndex, setEditingStepIndex] = useState<number | null>(null);
   const [editedStep, setEditedStep] = useState<RoutineStep | null>(null);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [newStep, setNewStep] = useState<NewRoutineStep>(emptyNewStep);
   const queryClient = useQueryClient();
   const { isAdmin, currentUser, loading: authLoading } = useAuth();
 
@@ -130,6 +150,37 @@ function Routine() {
     onError: (err: Error, variables) => {
       setDisplaySteps(variables.previous);
       toast.error(`Erreur : ${err.message}`);
+    },
+  });
+
+  // Ajout d'une étape : l'ordre est calculé et persisté par routine-ms.
+  const addStepMutation = useMutation({
+    mutationFn: ({ period, step }: { period: "AM" | "PM"; step: NewRoutineStep }) =>
+      routineApi.addStep(requireUserId(), period, step),
+    onSuccess: (data) => {
+      // La réponse contient la routine complète recalculée (conflits inclus).
+      queryClient.setQueryData(["routine", selectedUserId], data);
+      queryClient.invalidateQueries({ queryKey: ["routine-progress", selectedUserId] });
+      setAddDialogOpen(false);
+      setNewStep(emptyNewStep());
+      toast.success("Étape ajoutée ✨");
+    },
+    onError: (err: Error) => {
+      toast.error(`Ajout non enregistré : ${err.message}`);
+    },
+  });
+
+  // Suppression d'une étape + réindexation des ordres côté backend.
+  const deleteStepMutation = useMutation({
+    mutationFn: ({ period, order }: { period: "AM" | "PM"; order: number }) =>
+      routineApi.deleteStep(requireUserId(), order, period),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["routine", selectedUserId], data);
+      queryClient.invalidateQueries({ queryKey: ["routine-progress", selectedUserId] });
+      toast.success("Étape supprimée 🗑️");
+    },
+    onError: (err: Error) => {
+      toast.error(`Suppression non enregistrée : ${err.message}`);
     },
   });
 
@@ -246,6 +297,32 @@ function Routine() {
     updateStepsMutation.mutate({ period: time, steps: newSteps, previous: steps });
   };
 
+  const handleAddStep = () => {
+    if (!routine) return;
+    if (!newStep.productName.trim() || !newStep.activeIngredient.trim()) return;
+    addStepMutation.mutate({
+      period: time,
+      step: {
+        category: newStep.category,
+        productName: newStep.productName.trim(),
+        activeIngredient: newStep.activeIngredient.trim(),
+        notes: newStep.notes.trim(),
+      },
+    });
+  };
+
+  const handleDeleteStep = (step: RoutineStep) => {
+    if (!routine) return;
+    deleteStepMutation.mutate({ period: time, order: step.order });
+  };
+
+  const mutationsPending =
+    updateStepsMutation.isPending ||
+    addStepMutation.isPending ||
+    deleteStepMutation.isPending ||
+    regenererMutation.isPending ||
+    deleteRoutineMutation.isPending;
+
   return (
     <AppShell>
       <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 mb-8">
@@ -322,6 +399,20 @@ function Routine() {
                 Modifier étapes
               </button>
             )}
+
+            {/* Ajout d'étape : indisponible tant que la routine n'est pas chargée */}
+            <button
+              onClick={() => setAddDialogOpen(true)}
+              disabled={!routine || mutationsPending}
+              className="flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-medium hover:bg-foreground/5 transition-colors disabled:opacity-50"
+            >
+              {addStepMutation.isPending ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Plus className="size-3" />
+              )}
+              Ajouter une étape
+            </button>
 
             {/* Bouton supprimer (admin uniquement) */}
             {isAdmin && routine && (
@@ -449,43 +540,57 @@ function Routine() {
                   isDone ? "opacity-70" : ""
                 } ${draggedIndex === i ? "ring-2 ring-primary/40" : ""}`}
               >
-                <button
-                  onClick={() => setOpen(isOpen ? null : i)}
-                  className="w-full p-6 flex items-center justify-between text-left"
-                >
-                  <div className="flex items-center gap-5">
+                {/* Le repli et les actions sont des frères : aucun <button> imbriqué. */}
+                <div className="p-6 flex items-center justify-between gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setOpen(isOpen ? null : i)}
+                    className="flex-1 min-w-0 flex items-center gap-5 text-left"
+                  >
                     <div
-                      className={`size-14 rounded-2xl ${color} flex items-center justify-center text-2xl shadow-soft`}
+                      className={`size-14 shrink-0 rounded-2xl ${color} flex items-center justify-center text-2xl shadow-soft`}
                     >
                       {emoji}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-rose">
                         Étape {step.order} · {step.category}
                       </p>
-                      <h3 className="font-serif text-2xl">{step.productName}</h3>
+                      <h3 className="font-serif text-2xl truncate">{step.productName}</h3>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         Actif : {step.activeIngredient}
                       </p>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
+                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleEditStep(i, step);
-                      }}
-                      className="size-10 rounded-full flex items-center justify-center transition-all border border-border hover:bg-primary/10"
+                      type="button"
+                      onClick={() => handleEditStep(i, step)}
+                      disabled={mutationsPending}
+                      className="size-10 rounded-full flex items-center justify-center transition-all border border-border hover:bg-primary/10 disabled:opacity-50"
                       aria-label="Modifier l'étape"
                     >
                       <Edit className="size-4" />
                     </button>
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleDone(step);
-                      }}
-                      className={`size-10 rounded-full flex items-center justify-center transition-all ${
+                      type="button"
+                      onClick={() => handleDeleteStep(step)}
+                      disabled={!routine || mutationsPending}
+                      className="size-10 rounded-full flex items-center justify-center transition-all border border-red-400/30 text-red-500 hover:bg-red-500/10 disabled:opacity-50"
+                      aria-label={`Supprimer l'étape ${step.order}`}
+                      title="Supprimer cette étape"
+                    >
+                      {deleteStepMutation.isPending ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="size-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleDone(step)}
+                      disabled={progressMutation.isPending}
+                      className={`size-10 rounded-full flex items-center justify-center transition-all disabled:opacity-50 ${
                         isDone
                           ? "bg-primary text-primary-foreground shadow-glow"
                           : "border border-primary/40 hover:bg-primary/10"
@@ -495,7 +600,7 @@ function Routine() {
                       {isDone && <Check className="size-4" />}
                     </button>
                   </div>
-                </button>
+                </div>
 
                 <AnimatePresence initial={false}>
                   {isOpen && (
@@ -648,6 +753,123 @@ function Routine() {
                   <Save className="size-3 mr-2" />
                 )}
                 Enregistrer les modifications
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal ajout d'étape */}
+      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ajouter une étape — rituel {time === "AM" ? "matin" : "soir"}</DialogTitle>
+            <DialogDescription>
+              L'ordre d'application sera calculé par routine-ms ; les conflits seront recalculés.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAddStep();
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label
+                htmlFor="new-step-category"
+                className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground block mb-1"
+              >
+                Catégorie
+              </label>
+              <select
+                id="new-step-category"
+                value={newStep.category}
+                onChange={(e) =>
+                  setNewStep((prev) => ({
+                    ...prev,
+                    category: e.target.value as NewRoutineStep["category"],
+                  }))
+                }
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              >
+                {STEP_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="new-step-product"
+                className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground block mb-1"
+              >
+                Nom du produit
+              </label>
+              <Input
+                id="new-step-product"
+                required
+                maxLength={120}
+                value={newStep.productName}
+                onChange={(e) => setNewStep((prev) => ({ ...prev, productName: e.target.value }))}
+                className="w-full"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="new-step-ingredient"
+                className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground block mb-1"
+              >
+                Ingrédient actif
+              </label>
+              <Input
+                id="new-step-ingredient"
+                required
+                maxLength={80}
+                value={newStep.activeIngredient}
+                onChange={(e) =>
+                  setNewStep((prev) => ({ ...prev, activeIngredient: e.target.value }))
+                }
+                className="w-full"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="new-step-notes"
+                className="text-[10px] font-mono uppercase tracking-[0.2em] text-muted-foreground block mb-1"
+              >
+                Notes (optionnel)
+              </label>
+              <Input
+                id="new-step-notes"
+                maxLength={500}
+                value={newStep.notes}
+                onChange={(e) => setNewStep((prev) => ({ ...prev, notes: e.target.value }))}
+                className="w-full"
+              />
+            </div>
+            {addStepMutation.isError && (
+              <p className="text-xs text-red-500">
+                Ajout non enregistré : {(addStepMutation.error as Error).message}
+              </p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setAddDialogOpen(false)}
+                disabled={addStepMutation.isPending}
+              >
+                Annuler
+              </Button>
+              <Button type="submit" disabled={!routine || addStepMutation.isPending}>
+                {addStepMutation.isPending ? (
+                  <Loader2 className="size-3 animate-spin mr-2" />
+                ) : (
+                  <Plus className="size-3 mr-2" />
+                )}
+                Ajouter l'étape
               </Button>
             </DialogFooter>
           </form>
