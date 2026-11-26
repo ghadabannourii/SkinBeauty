@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
 import { logout as keycloakLogout } from "@/lib/keycloak";
+import { useAuth } from "@/hooks/use-auth";
 import { ThemeToggle } from "./ThemeToggle";
 
 const links = [
@@ -14,6 +15,8 @@ const links = [
 ] as const;
 
 export function Navbar({ variant = "marketing" }: { variant?: "marketing" | "app" }) {
+  const { isAdmin } = useAuth();
+
   /**
    * Déconnexion : on révoque le refresh token puis on force un rechargement
    * complet. Les tokens vivent en mémoire (module keycloak.ts) : un reload
@@ -46,6 +49,16 @@ export function Navbar({ variant = "marketing" }: { variant?: "marketing" | "app
                 {l.label}
               </Link>
             ))}
+            {/* Masquage UI seulement : les endpoints admin revérifient le rôle. */}
+            {isAdmin && (
+              <Link
+                to="/admin"
+                className="hover:text-foreground transition-colors"
+                activeProps={{ className: "text-foreground" }}
+              >
+                Admin
+              </Link>
+            )}
           </div>
         ) : (
           <div className="hidden md:flex gap-6 text-sm font-medium text-muted-foreground">

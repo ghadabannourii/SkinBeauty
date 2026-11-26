@@ -3,7 +3,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AmbientBackground } from "@/components/skin-beauty/AmbientBackground";
-import { login, normalizeRopcUsername, startAuthorizationFlow } from "@/lib/keycloak";
+import {
+  getRedirectUri,
+  login,
+  normalizeRopcUsername,
+  startAuthorizationFlow,
+} from "@/lib/keycloak";
 import { Loader2, ShieldCheck } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
@@ -29,6 +34,16 @@ function AuthPage() {
   // Le formulaire mot de passe ne subsiste que pour les démonstrations locales
   // qui ont explicitement opt-in. Le parcours normal passe par Keycloak (PKCE).
   const ropcDemoEnabled = import.meta.env.VITE_ENABLE_ROPC_LOGIN === "true";
+  // Aucun parcours Google n'est implémenté tant que l'IdP n'est pas configuré
+  // dans Keycloak : le bouton reste désactivé et son absence est contrôlée par
+  // cette variable, sans simuler une connexion réussie.
+  const googleSsoEnabled = import.meta.env.VITE_GOOGLE_SSO_ENABLED === "true";
+  const keycloakRealm = import.meta.env.VITE_KEYCLOAK_REALM ?? "SkinBeautyRealm";
+  const keycloakClientId = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? "skinbeauty-frontend";
+  const resetCredentialsUrl =
+    `/realms/${encodeURIComponent(keycloakRealm)}/protocol/openid-connect/login-actions/reset-credentials` +
+    `?client_id=${encodeURIComponent(keycloakClientId)}` +
+    `&redirect_uri=${encodeURIComponent(getRedirectUri())}`;
 
   const redirectToKeycloak = async (flow: "login" | "register") => {
     setLoading(true);
@@ -203,6 +218,30 @@ function AuthPage() {
             </p>
           </div>
         )}
+
+        {/* Google : visible uniquement si la variable est à 'true', mais toujours
+            désactivé tant qu'aucun IdP Google n'est configuré dans Keycloak. */}
+        <div className="mt-5 space-y-3 text-center">
+          <button
+            type="button"
+            hidden={!googleSsoEnabled}
+            disabled
+            aria-describedby="google-sso-help"
+            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-full border border-border font-medium opacity-60 cursor-not-allowed"
+          >
+            Connexion Google
+          </button>
+          <p id="google-sso-help" className="text-[10px] text-muted-foreground leading-relaxed">
+            Connexion Google indisponible : le fournisseur d'identité Google n'est pas configuré
+            dans Keycloak.
+          </p>
+          <a
+            href={resetCredentialsUrl}
+            className="inline-block text-xs text-rose underline underline-offset-4 hover:text-foreground transition-colors"
+          >
+            Mot de passe oublié
+          </a>
+        </div>
 
         {/* Info Keycloak */}
         <motion.div
