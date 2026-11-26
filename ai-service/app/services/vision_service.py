@@ -27,6 +27,7 @@ except ImportError:  # pragma: no cover - dépend de l'environnement
     cv2 = None  # type: ignore[assignment]
 
 MAX_IMAGE_BYTES = 5_000_000
+MAX_IMAGES = 5
 MAX_QUESTION_CHARS = 500
 MIN_DIMENSION = 256
 BLUR_VARIANCE_THRESHOLD = 100.0
@@ -249,8 +250,8 @@ class VisionService:
         get_metrics().vision_requests += 1
         if not consent:
             raise AIError(403, "CONSENT_REQUIRED", "Consentement image explicite requis.")
-        if not 1 <= len(images) <= 5:
-            raise AIError(400, "VALIDATION_ERROR", "Fournir entre 1 et 5 images.")
+        if not 1 <= len(images) <= MAX_IMAGES:
+            raise AIError(400, "VALIDATION_ERROR", f"Fournir entre 1 et {MAX_IMAGES} images.")
         normalized_question = _normalize_question(question)
 
         all_checks: list[QualityCheck] = []

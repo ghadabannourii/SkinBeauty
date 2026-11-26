@@ -31,7 +31,7 @@ from ...services.chat_service import ChatService, ExplanationService
 from ...services.ingestion_service import IngestionService
 from ...services.ollama_client import OllamaClient
 from ...services.safety_service import Language
-from ...services.vision_service import ImageInput, VisionService
+from ...services.vision_service import ImageInput, MAX_IMAGE_BYTES, MAX_IMAGES, VisionService
 from ...workers.jobs import get_ingest_job_store
 from .deps import (
     get_chat_service,
@@ -52,6 +52,29 @@ def _store_error(exc: Exception) -> AIError:
     if isinstance(exc, OwnershipDeniedError):
         return AIError(403, "OWNERSHIP_DENIED", "Accès refusé à cette ressource.")
     return AIError(404, "NOT_FOUND", "Conversation introuvable.")
+
+
+async def _read_upload_bounded(
+    upload: UploadFile,
+    limit: int,
+    *,
+    status_code: int,
+    detail: str,
+) -> bytes:
+    """Lit au plus ``limit + 1`` octets pour refuser un fichier trop gros.
+
+    ``UploadFile.size`` est vérifié en premier quand le serveur le fournit ;
+    sinon la lecture bornée évite de matérialiser un corps arbitrairement grand
+    avant la validation métier. Le surplus d'un octet suffit à détecter un
+    dépassement sans consommer tout le flux.
+    """
+    declared_size = getattr(upload, "size", None)
+    if declared_size is not None and declared_size > limit:
+        raise AIError(status_code, "VALIDATION_ERROR", detail)
+    data = await upload.read(limit + 1)
+    if len(data) > limit:
+        raise AIError(status_code, "VALIDATION_ERROR", detail)
+    return data
 
 
 def _conversation_dto(conversation, include_messages: bool = False) -> ConversationDto:
@@ -106,6 +129,20 @@ async def health(
         version=settings.AI_VERSION,
         dev_mode=settings.dev_mode,
     )
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness(
+    settings: Settings = Depends(get_settings),
+    llm: OllamaClient = Depends(get_ollama),
+    store: VectorStore = Depends(get_store),
+) -> HealthResponse:
+    """Readiness Kubernetes : 503 dès qu'une dépendance requise manque.
+
+    `/health` reste informatif (200 même en DEGRADED) ; `/ready` est le point
+    de décision pour l'orchestrateur et les sondes de déploiement.
+    """
+    return await health(strict=True, settings=settings, llm=llm, store=store)
 
 
 @router.get("/metrics", response_class=PlainTextResponse)
@@ -223,6 +260,7 @@ async def ingest_knowledge(
     section: str = Form("général"),
     ctx: AuthContext = Depends(require_roles("admin")),
     service: IngestionService = Depends(get_ingestion),
+    settings: Settings = Depends(get_settings),
 ) -> IngestResponse:
     """Ingestion synchrone mais contrat 202 + jobId (pas de file distribuée)."""
     try:
@@ -239,7 +277,12 @@ async def ingest_knowledge(
         )
     except ValidationError:
         raise AIError(400, "VALIDATION_ERROR", "Métadonnées de source invalides ou incomplètes.") from None
-    data = await file.read()
+    data = await _read_upload_bounded(
+        file,
+        settings.RAG_MAX_SOURCE_BYTES,
+        status_code=400,
+        detail="Fichier source trop volumineux.",
+    )
     jobs = get_ingest_job_store()
     job = jobs.start(source_id)
     result = await service.ingest(data, file.filename or "", metadata)
@@ -281,7 +324,25 @@ async def analyze_vision(
     ctx: AuthContext = Depends(get_auth_context),
     service: VisionService = Depends(get_vision),
 ) -> VisionAnalysisResponse:
-    images = [ImageInput(data=await file.read(), filename=file.filename or "") for file in files]
+    # Le nombre est vérifié avant toute lecture : 6 fichiers ne doivent pas
+    # être mis en mémoire avant d'être rejetés.
+    if not 1 <= len(files) <= MAX_IMAGES:
+        raise AIError(400, "VALIDATION_ERROR", f"Fournir entre 1 et {MAX_IMAGES} images.")
+
+    images: list[ImageInput] = []
+    total_bytes = 0
+    for file in files:
+        data = await _read_upload_bounded(
+            file,
+            MAX_IMAGE_BYTES,
+            status_code=422,
+            detail="Image trop volumineuse (5 Mo maximum).",
+        )
+        total_bytes += len(data)
+        if total_bytes > MAX_IMAGE_BYTES * MAX_IMAGES:
+            raise AIError(400, "VALIDATION_ERROR", "Volume total d'images trop volumineux.")
+        images.append(ImageInput(data=data, filename=file.filename or ""))
+
     return await service.analyze(
         images,
         consent=image_consent,
