@@ -13,6 +13,7 @@ from fastapi import Request
 
 from app.core.config import Settings
 from app.core.middleware import get_metrics
+from app.core.rate_limit import reset_rate_limiter
 from app.core.security import AuthContext, configure_jwks_fetcher, get_auth_context
 from app.main import app
 from app.repositories.audit_log import get_audit_log
@@ -35,6 +36,7 @@ def reset_state():
     reset_conversation_store(":memory:")
     reset_ollama_client()
     reset_tool_registry()
+    reset_rate_limiter()
     get_metrics().reset()
     get_audit_log().clear()
     get_ingest_job_store().clear()

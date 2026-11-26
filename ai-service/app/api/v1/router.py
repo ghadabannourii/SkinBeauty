@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from ...core.config import Settings, get_settings
 from ...core.errors import AIError
 from ...core.middleware import get_metrics
+from ...core.rate_limit import limit_chat, limit_vision
 from ...core.security import AuthContext, get_auth_context, require_roles
 from ...repositories.conversation_store import ConversationNotFoundError, OwnershipDeniedError
 from ...repositories.vector_store import VectorStore
@@ -151,7 +152,7 @@ async def metrics() -> str:
     return get_metrics().render()
 
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(limit_chat)])
 async def chat(
     payload: ChatRequest,
     request: Request,
@@ -314,7 +315,7 @@ async def explain_analysis(
     return await service.explain(ctx=ctx, request=payload)
 
 
-@router.post("/vision/analyze", response_model=VisionAnalysisResponse)
+@router.post("/vision/analyze", response_model=VisionAnalysisResponse, dependencies=[Depends(limit_vision)])
 async def analyze_vision(
     files: list[UploadFile] = File(...),
     image_consent: bool = Form(False, alias="imageConsent"),

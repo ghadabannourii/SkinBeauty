@@ -199,6 +199,82 @@ export const meApi = {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// ABONNEMENT / PAIEMENT (profil-ms) — catalogue serveur, identité par JWT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface BillingPlan {
+  code: string;
+  libelle: string;
+  /** Montant catalogue, formaté côté serveur (BigDecimal JSON). */
+  montant: number;
+  devise: string;
+  dureeJours: number;
+  avantages: string[];
+  premium: boolean;
+}
+
+export interface BillingSubscription {
+  planCode: string;
+  statut: string;
+  /** Calculé côté backend à partir d'un abonnement actif et non expiré. */
+  actif: boolean;
+  premium: boolean;
+  dateDebut: string | null;
+  dateFin: string | null;
+  annuleLe: string | null;
+  renouvellementAnnule: boolean;
+  fournisseur: string | null;
+}
+
+export interface BillingPayment {
+  id: number;
+  checkoutId: string;
+  planCode: string;
+  montant: number;
+  devise: string;
+  statut: string;
+  fournisseur: string;
+  referenceFournisseur: string | null;
+  dateCreation: string;
+  datePaiement: string | null;
+}
+
+export interface BillingCheckout {
+  checkoutId: string;
+  planCode: string;
+  montant: number;
+  devise: string;
+  sandbox: boolean;
+  instructions: string;
+}
+
+export const billingApi = {
+  plans: () => apiFetch<BillingPlan[]>(`${PROFIL_BASE}/api/v1/billing/plans`),
+  subscription: () => apiFetch<BillingSubscription>(`${PROFIL_BASE}/api/v1/billing/subscription`),
+  payments: () => apiFetch<BillingPayment[]>(`${PROFIL_BASE}/api/v1/billing/payments`),
+
+  /** Uniquement un code de plan : le montant et le statut sont serveur. */
+  checkout: (planCode: string) =>
+    apiFetch<BillingCheckout>(`${PROFIL_BASE}/api/v1/billing/checkout`, {
+      method: "POST",
+      body: JSON.stringify({ planCode }),
+    }),
+
+  /** Annule le renouvellement, pas l'accès déjà payé. */
+  cancelRenewal: () =>
+    apiFetch<BillingSubscription>(`${PROFIL_BASE}/api/v1/billing/subscription/cancel`, {
+      method: "PATCH",
+    }),
+};
+
+/** Lectures administratives : le rôle est vérifié à nouveau côté serveur. */
+export const adminBillingApi = {
+  subscriptions: () =>
+    apiFetch<BillingSubscription[]>(`${PROFIL_BASE}/api/v1/admin/billing/subscriptions`),
+  payments: () => apiFetch<BillingPayment[]>(`${PROFIL_BASE}/api/v1/admin/billing/payments`),
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // UTILISATEURS (profil-ms)
 // ═══════════════════════════════════════════════════════════════════════════════
 

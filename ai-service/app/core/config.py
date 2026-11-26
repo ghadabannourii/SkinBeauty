@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     # `AI_CONVERSATIONS_DB=:memory:` reste disponible pour les tests isolés.
     AI_CONVERSATIONS_DB: str = DEFAULT_CONVERSATIONS_DB
 
+    # Limitation par `sub` (0 = désactivé, uniquement hors production).
+    # Valeurs hautes par défaut : les suites de tests ne dépendent pas d'un
+    # quota arbitraire ; la production doit les réduire par environnement.
+    AI_RATE_LIMIT_CHAT_PER_MINUTE: int = 60
+    AI_RATE_LIMIT_VISION_PER_MINUTE: int = 20
+    AI_RATE_LIMIT_WINDOW_SECONDS: float = 60.0
+
     AI_MAX_MESSAGE_CHARS: int = 4_000
     AI_MAX_HISTORY_TURNS: int = 10
     AI_TOOLS_ENABLED: bool = True
@@ -120,12 +127,30 @@ class Settings(BaseSettings):
             raise ValueError("la limite doit être >= 1")
         return value
 
+    @field_validator("AI_RATE_LIMIT_CHAT_PER_MINUTE", "AI_RATE_LIMIT_VISION_PER_MINUTE")
+    @classmethod
+    def _non_negative_rate(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("un quota ne peut pas être négatif")
+        return value
+
+    @field_validator("AI_RATE_LIMIT_WINDOW_SECONDS")
+    @classmethod
+    def _positive_window(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("la fenêtre de limitation doit être strictement positive")
+        return value
+
     @model_validator(mode="after")
     def _coherence(self) -> "Settings":
         if self.RAG_CHUNK_OVERLAP >= self.RAG_CHUNK_TOKENS:
             raise ValueError("RAG_CHUNK_OVERLAP doit être inférieur à RAG_CHUNK_TOKENS")
         if not self.AI_AUTH_ENABLED and self.AI_ENVIRONMENT == "production":
             raise ValueError("AI_AUTH_ENABLED=false est interdit en production")
+        if self.AI_ENVIRONMENT == "production" and (
+            self.AI_RATE_LIMIT_CHAT_PER_MINUTE == 0 or self.AI_RATE_LIMIT_VISION_PER_MINUTE == 0
+        ):
+            raise ValueError("désactiver la limitation de requêtes est interdit en production")
         if not self.AI_DEV_SUB.strip():
             raise ValueError("AI_DEV_SUB ne peut pas être vide")
         return self

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccessToken } from "./keycloak";
 import {
+  adminBillingApi,
   aiApi,
   alerteApi,
+  billingApi,
   configApi,
   formatAlerteDate,
   meApi,
@@ -41,6 +43,26 @@ describe("couche API — transport et identité", () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
+  });
+
+  it("meApi.updateProfile persiste nom/prénom/Fitzpatrick sans envoyer d'identifiant", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: 7, nom: "Dupont", prenom: "Marie", typePeau: "III" }), {
+        status: 200,
+      }),
+    );
+
+    const profil = await meApi.updateProfile({ nom: "Dupont", prenom: "Marie", typePeau: "III" });
+
+    expect(profil.typePeau).toBe("III");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/me/profile");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(init.body as string)).toEqual({
+      nom: "Dupont",
+      prenom: "Marie",
+      typePeau: "III",
+    });
   });
 
   it("lève une erreur lisible sur une réponse en échec", async () => {
@@ -245,5 +267,84 @@ describe("couche API — transport et identité", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/v1/alertes/read-all");
     expect(init.method).toBe("PATCH");
+  });
+});
+
+describe("couche API — abonnement et paiements", () => {
+  beforeEach(() => {
+    tokenMock.mockResolvedValue("jwt-de-test");
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
+  });
+
+  it("lit les plans, l'abonnement et l'historique depuis le catalogue serveur", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify([]), { status: 200 })),
+    );
+
+    await billingApi.plans();
+    await billingApi.subscription();
+    await billingApi.payments();
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/billing/plans",
+      "/api/v1/billing/subscription",
+      "/api/v1/billing/payments",
+    ]);
+    for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer jwt-de-test");
+    }
+  });
+
+  it("le checkout n'envoie QUE le planCode : aucun montant ni statut venant du client", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          checkoutId: "chk-1",
+          planCode: "PREMIUM_MONTHLY",
+          montant: 9.99,
+          devise: "EUR",
+          sandbox: true,
+          instructions: "Sandbox",
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const checkout = await billingApi.checkout("PREMIUM_MONTHLY");
+
+    expect(checkout.sandbox).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/billing/checkout");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ planCode: "PREMIUM_MONTHLY" });
+  });
+
+  it("annule le renouvellement via PATCH sans toucher à l'accès payé", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ premium: true, renouvellementAnnule: true }), { status: 200 }),
+    );
+
+    const subscription = await billingApi.cancelRenewal();
+
+    expect(subscription.renouvellementAnnule).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/billing/subscription/cancel");
+    expect(init.method).toBe("PATCH");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("les lectures admin utilisent leurs propres endpoints protégés", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify([]), { status: 200 })),
+    );
+
+    await adminBillingApi.subscriptions();
+    await adminBillingApi.payments();
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/admin/billing/subscriptions",
+      "/api/v1/admin/billing/payments",
+    ]);
   });
 });

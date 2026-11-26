@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Droplet, Heart, Sparkles, Bell, Sun, AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { alerteApi, formatAlerteDate } from "@/lib/api";
@@ -75,45 +75,6 @@ function Notifications() {
     mutationFn: () => alerteApi.markAllAsRead(),
     onSuccess: invalidateAlertes,
   });
-
-  // Notifications statiques (rappels beauté)
-  const staticNotes = [
-    {
-      icon: Heart,
-      c: "bg-rose/30",
-      title: "Rituel AM complété",
-      time: "Il y a 2h",
-      body: "Vous avez terminé votre rituel du matin. Votre peau vous remercie.",
-    },
-    {
-      icon: Sparkles,
-      c: "bg-lavender/40",
-      title: "Suggestion de routine",
-      time: "Hier",
-      body: "Basé sur votre progression, ajoutez un exfoliant doux deux fois par semaine.",
-    },
-    {
-      icon: Sun,
-      c: "bg-peach/40",
-      title: "Rappel matin",
-      time: "Hier",
-      body: "N'oubliez pas votre SPF — c'est le plus beau cadeau pour votre peau future.",
-    },
-    {
-      icon: Bell,
-      c: "bg-mint/40",
-      title: "Rapport hebdomadaire disponible",
-      time: "Il y a 2 jours",
-      body: "Votre score de peau a progressé cette semaine. Un beau progrès silencieux.",
-    },
-    {
-      icon: Droplet,
-      c: "bg-skyaura/40",
-      title: "Hydratation en hausse",
-      time: "Il y a 3 jours",
-      body: "Votre peau semble plus hydratée. Continuez votre routine actuelle.",
-    },
-  ];
 
   return (
     <AppShell>
@@ -258,42 +219,15 @@ function Notifications() {
         )}
       </motion.section>
 
-      {/* Notifications statiques beauté */}
-      <motion.section
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="p-8 rounded-[32px] glass shadow-soft border border-border"
-      >
-        <h2 className="text-lg font-serif mb-6">Rappels beauté</h2>
-        <div className="space-y-4 max-w-3xl">
-          {staticNotes.map((n, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.08, ease: [0.32, 0.72, 0, 1], duration: 0.6 }}
-              whileHover={{ x: 4 }}
-              className="p-5 rounded-3xl glass shadow-soft hover:shadow-glow transition-all flex gap-5"
-            >
-              <div
-                className={`size-12 rounded-2xl ${n.c} flex items-center justify-center shrink-0 shadow-soft`}
-              >
-                <n.icon className="size-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-baseline justify-between gap-4">
-                  <h3 className="font-serif text-lg">{n.title}</h3>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground shrink-0">
-                    {n.time}
-                  </span>
-                </div>
-                <p className="text-sm text-muted-foreground mt-1">{n.body}</p>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </motion.section>
+      {/* Aucune donnée de rappel n'est inventée : aucun backend de notifications
+          n'existe encore. On l'explique explicitement à l'utilisateur. */}
+      <section className="p-8 rounded-[32px] glass shadow-soft border border-border">
+        <h2 className="text-lg font-serif mb-3">Rappels de routine</h2>
+        <p className="text-sm text-muted-foreground max-w-3xl">
+          Aucun service de rappel n'est branché pour le moment. Seules les alertes réelles issues de
+          la détection de conflits sont affichées ci-dessus.
+        </p>
+      </section>
     </AppShell>
   );
 }
