@@ -1,7 +1,7 @@
 # Rapport de tests final — SkinBeauty / DeepSkyn
 
 > **Date** : 2026-11-20 · **Dernière exécution historique** : 00:35 UTC (run GitHub Actions `44638826563`)
-> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état historique au 2026-11-20 (le chiffre 151 y est celui de l'époque, pas le total courant). Les phases 9–12 puis la consolidation finale portent la régression courante à **339 tests exécutés, 0 échec** (détail §§6–8). Pour les statuts actuels, voir `docs/TEST_AUDIT.md` et `docs/CDC_TRACEABILITY.md`.
+> **Mise à jour 2026-11-26** : les sections 1–5 décrivent l'état historique au 2026-11-20 (le chiffre 151 y est celui de l'époque, pas le total courant). Les phases 9–12 puis une première consolidation ont porté la régression à **339 tests exécutés, 0 échec** (détail §§6–8) ; ce rapport reste un instantané historique. La synthèse courante rejouée est **356 tests, 0 échec** dans `docs/TEST_AUDIT.md` et `docs/TEST_STRATEGY.md`. Pour les statuts actuels, voir aussi `docs/CDC_TRACEABILITY.md`.
 > **Règle appliquée** : seules les commandes réellement exécutées sont reportées. Aucun test n'a été ignoré, désactivé ou falsifié. Aucun `contextLoads()` vide ne subsiste. Aucun `continue-on-error` n'est utilisé pour masquer un échec.
 
 ---
@@ -231,6 +231,6 @@ Les lacunes de la section 3 restent ouvertes : aucun Playwright, aucun Testconta
 | Frontend typage/lint/build | `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 0 erreur, 6 avertissements préexistants, build client + SSR OK | — |
 | `ai-service` | `python -m pytest -q` | ✅ 0 échec | **170** |
 | Compose | `docker compose config --quiet` et `--profile ai config --quiet` | ✅ OK | — |
-| **TOTAL courant** | — | **0 échec** | **339** |
+| **TOTAL de cette consolidation (historique)** | — | **0 échec** | **339** |
 
 Les ajouts depuis la phase 12 sont : 13 tests `profil-ms` (11 billing + 2 contrat RabbitMQ), 4 tests frontend (2 API alertes + 2 graphique), 1 fichier Vitest (`analysis-chart.test.ts`) et 6 tests Pytest (4 limites d'upload + 2 readiness). Le rapport détaillé et les statuts associés sont dans `docs/TEST_AUDIT.md` et `docs/CDC_TRACEABILITY.md`.

@@ -15,7 +15,8 @@
 | Prompt injection | `<untrusted_data>`, hiérarchie système, patterns FR/EN/AR, filtre de sortie, validation des citations ; 7 tests dédiés. |
 | Contrat RabbitMQ | Les producteurs Java publient désormais sur `skinbeauty.exchange` avec `analyse_terminee_queue` / `profil_maj_queue` comme routing keys. `RabbitMQPublisherContractTests` (2) verrouille le contrat Java ↔ NestJS. Auparavant, la publication à 2 arguments utilisait l'exchange par défaut et perdait silencieusement les messages. |
 | Facturation sandbox | Plans et montants côté serveur ; checkout crée uniquement `PENDING` ; activation seulement sur webhook `PAYMENT_SUCCEEDED` signé HMAC-SHA256 (`X-Webhook-Signature`, comparaison temps constant) ; `eventId` en clé primaire => rejeu sans effet ; montant/devise contrôlés ; annulation conserve l'accès jusqu'à `dateFin` ; secret vide = 503 (fail-closed). `BillingSecurityTests` (11) verts. |
-| Entitlement | `GET /api/v1/billing/subscription` dérive `premium` d'un abonnement `ACTIVE` et non expiré. Aucune page de succès frontend ne peut activer Premium. |
+| Entitlement | `GET /api/v1/billing/subscription` dérive `premium` d'un abonnement `ACTIVE` et non expiré. La page `/subscription` n'envoie que `planCode`, n'active rien localement et affiche un avertissement sandbox ; `subscription.test.tsx` (3). |
+| Rate limiting IA | Limiteur par `sub` à fenêtre glissante sur `POST /chat` et `POST /vision/analyze` : 429 `RATE_LIMITED` avec `retry_after`, buckets indépendants, aucune clé `sub` dans les métriques, quotas ≥ 0 et interdiction de les désactiver en production. `test_rate_limit.py` (9). |
 | Readiness IA | `/api/v1/ai/ready` renvoie 503 dès qu'Ollama est indisponible ; `/health` reste informatif. `test_readiness.py` (2). |
 | Secrets / logs | aucun secret dans le dépôt ; `BILLING_WEBHOOK_SECRET` fourni par l'environnement ; Docker publish conditionné aux secrets GitHub ; middleware AI sans corps/PII ; audit log avec empreinte du `sub`. |
 | Dépendances | `npm audit` ×2 et `pip-audit` bloquants dans `.github/workflows/ci.yml` ; aucun `continue-on-error` fonctionnel. |
@@ -28,7 +29,8 @@
 | Identifiants de démonstration versionnés (MySQL/RabbitMQ/realm) | `MISSING` | `docker-compose.yml`, `application.properties`, realm Keycloak | injecter des secrets via environnement/vault, désactiver les comptes démo avant toute exposition |
 | Ports hôte largement ouverts | `MISSING` | `docker-compose.yml` | limiter la liaison à `127.0.0.1` et n'exposer que la Gateway |
 | Absence de TLS/HSTS | `MISSING` | Gateway + reverse-proxy | certificat + redirection HTTPS + en-têtes HSTS |
-| Pas de rate limiting IA | `MISSING` | `ai-service/app/core/middleware.py` | limiteur par `sub` sur `/chat` et `/vision/analyze` (429) |
+| Rate limiting non distribué | `PARTIALLY_IMPLEMENTED` | `ai-service/app/core/rate_limit.py` | état en mémoire par processus : passer à un store partagé (Redis) avant multi-instances |
+| Quotas IA non différenciés par plan | `PARTIALLY_IMPLEMENTED` | `AI_RATE_LIMIT_*`, `BillingService` | lier les quotas à l'entitlement serveur (Standard vs Premium) |
 | Détection injection regex seule | `PARTIALLY_IMPLEMENTED` | `safety_service.py` | modération/règles versionnées complémentaires |
 | Tokens en mémoire (F5 = déconnexion) | `PARTIALLY_IMPLEMENTED` | `use-auth.ts`, `keycloak.ts` | session restore silencieuse ou BFF/cookies HttpOnly |
 | ROPC legacy activable | `NEEDS_VALIDATION` | `VITE_ENABLE_ROPC_LOGIN` | désactiver en production, documenter |
@@ -62,7 +64,7 @@
 | Correctif | Preuve |
 |---|---|
 | Exchange RabbitMQ explicite côté producteurs Java | `mvn -B test` profil-ms : 51 tests, 0 échec, dont 2 tests de contrat |
-| Lecture upload bornée avant validation | `python -m pytest -q` : 170 tests, 0 échec, dont 4 tests de limites |
+| Lecture upload bornée avant validation | `python -m pytest -q` : 179 tests, 0 échec, dont 4 tests de limites |
 | Sandbox de facturation signé/idempotent | `BillingSecurityTests` : 11 tests, 0 échec |
 | `/ready` IA | `test_readiness.py` : 2 tests, 0 échec |
 | CI Compose AI + JDK 17 | `docker compose ... config --quiet` (profil par défaut et AI) exécutés avec succès |

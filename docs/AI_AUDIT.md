@@ -1,7 +1,7 @@
 # AI_AUDIT — DeepSkyn / SkinBeauty
 
 > Audit du service `ai-service/`, établi en Phase 1 le 2026-11-26 puis consolidé le 2026-11-26 après implémentation. Remplace `docs/audit/AI_AUDIT.md` qui affirmait à tort « 0 ligne Python / 0 appel LLM » alors que le service complet existe.
-> Preuves courantes : lecture du code et `python -m pytest -q` → **170 tests OK** (dont 4 tests de limites de lecture et 2 tests de readiness). Le chiffre **164** cité dans les rapports de phase correspond à l'exécution avant ces ajouts. Détail : `docs/TEST_AUDIT.md`.
+> Preuves courantes : lecture du code et `python -m pytest -q` → **179 tests OK** (dont 4 tests de limites de lecture, 2 tests de readiness et 9 tests de limitation de requêtes). Les chiffres **164** et **170** cités dans les rapports de phase sont antérieurs à ces ajouts. Détail : `docs/TEST_AUDIT.md`.
 
 ## 1. Routes réelles (`ai-service/app/api/v1/router.py`)
 
@@ -26,7 +26,8 @@
 - `core/errors.py` : erreurs uniformes, aucune stack brute dans la réponse.
 - `repositories/conversation_store.py` : SQLite WAL, tables `conversations`/`messages`, index `owner_sub`, `ON DELETE CASCADE`, filtre propriétaire sur **toutes** les opérations. Tests IDOR : `test_conversations_idor.py` (10).
 - `tools/registry.py` : 7 outils read-only, JSON Schema, allowlist par rôle, refus explicite de `userId`. 17 tests.
-- `safety_service.py` : refus diagnostic/prescription FR/EN/AR, signaux d'alerte, patterns d'injection, disclaimer serveur. 21 tests sécurité + 7 injection. Limite : détection **regex-based**, pas de rate limiting ni modération externe.
+- `safety_service.py` : refus diagnostic/prescription FR/EN/AR, signaux d'alerte, patterns d'injection, disclaimer serveur. 21 tests sécurité + 7 injection. Limite : détection **regex-based**, pas de modération externe.
+- `core/rate_limit.py` : fenêtre glissante par `sub` sur `POST /chat` (60/min) et `POST /vision/analyze` (20/min), buckets indépendants, 429 `RATE_LIMITED` avec `retry_after`, aucune clé `sub` dans les métriques ; quotas configurables et interdits à zéro en production. `test_rate_limit.py` (9). Limite : état **en mémoire par processus**, non distribué, quotas non différenciés Standard/Premium.
 - `api/v1/router.py::upload_images` : nombre d'images vérifié avant toute lecture, `size` déclaré contrôlé, puis lecture bornée à `limite + 1` octets avant matérialisation. `test_upload_limits.py` (4) prouve qu'aucun octet superflu n'est lu.
 
 ## 3. Fournisseurs et RAG
@@ -47,13 +48,13 @@
 
 `services/vision_service.py` vérifie réellement : signature PNG/JPEG, troncature, dimensions, EXIF, taille max 5 Mo, 1–5 images, consentement obligatoire. OpenCV optionnel ; sans OpenCV, `passed=null`. Les corps sont lus de manière bornée dans le routeur avant validation (`test_upload_limits.py`, 4 tests).
 
-**Toujours** : `detectedFeatures=[]`, `confidence=null`, `modelVersion="none"`, `recommendations=[]`. La question (≤ 500 caractères) est normalisée mais **non échoée, non stockée, non transmise** ; `questionStatus="NOT_INTERPRETED"`. Aucun score de santé, grade de pathologie, Skin Age ou prédiction. 12 tests de vision + 4 tests de limites de lecture. Preuve live dans `docs/implementation/PHASE_12_REPORT.md` (3 images Wikimedia sous licence, FR/EN/AR, via Gateway).
+**Toujours** : `detectedFeatures=[]`, `confidence=null`, `modelVersion="none"`, `recommendations=[]`. La question (≤ 500 caractères) est normalisée mais **non échoée, non stockée, non transmise** ; `questionStatus="NOT_INTERPRETED"`. Aucun score de santé, grade de pathologie, Skin Age ou prédiction. 16 tests de vision + 4 tests de limites de lecture. Preuve live dans `docs/implementation/PHASE_12_REPORT.md` (3 images Wikimedia sous licence, FR/EN/AR, via Gateway).
 
 ## 5. Verdict et travaux résiduels
 
-`IMPLEMENTED` : API FastAPI, JWT/ownership, conversations persistantes, garde-fous de base, health/ready/metrics, uploads bornés.
-`PARTIALLY_IMPLEMENTED` : vision `QUALITY_ONLY`, RAG hors-ligne lexical, tool calling sans adaptateurs, Chroma désactivé.
+`IMPLEMENTED` : API FastAPI, JWT/ownership, conversations persistantes, garde-fous de base, health/ready/metrics, uploads bornés, rate limiting local par `sub`.
+`PARTIALLY_IMPLEMENTED` : vision `QUALITY_ONLY`, RAG hors-ligne lexical, tool calling sans adaptateurs, Chroma désactivé, rate limiting non distribué et non différencié par plan.
 `NEEDS_VALIDATION` : Ollama réel, Chroma, jeu doré ≥ 50 cas.
-`MISSING` : Groq (volontairement), rate limiting, modération externe, modèle dermatologique validé.
+`MISSING` : Groq (volontairement), modération externe, modèle dermatologique validé, store de limitation partagé.
 
-Priorités : (1) étendre le golden dataset à ≥ 50 cas ; (2) valider Ollama avec modèles téléchargés ; (3) filtres `language`/`version` + MMR ; (4) rate limiting ; (5) maintenir `QUALITY_ONLY` tant qu'aucun modèle validé n'existe.
+Priorités : (1) étendre le golden dataset à ≥ 50 cas ; (2) valider Ollama avec modèles téléchargés ; (3) filtres `language`/`version` + MMR ; (4) rendre la limitation distribuée et la lier à l'entitlement Premium ; (5) maintenir `QUALITY_ONLY` tant qu'aucun modèle validé n'existe.

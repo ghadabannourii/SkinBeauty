@@ -36,11 +36,11 @@ Racine : `docker-compose.yml`, `docker-compose.test-override.yml`, `README.md`, 
 ## 3. Frontend
 
 - Stack : React + TypeScript, TanStack Router/Start, Tailwind CSS, Vite 8, Vitest 5, ESLint.
-- Routes présentes (`frontend/src/routes/`) : `index`, `auth`, `auth-callback`, `onboarding`, `dashboard`, `analysis`, `chat`, `routine`, `notifications`, `settings`, `__root`.
+- Routes présentes (`frontend/src/routes/`) : `index`, `auth`, `auth-callback`, `onboarding`, `dashboard`, `analysis`, `chat`, `routine`, `notifications`, `settings`, `subscription`, `__root`.
 - Composants métier (`frontend/src/components/skin-beauty/`) : `ChatPanel`, `AiMarkdown`, `RequireAuth`, `AppShell`, `Navbar`, `GlowRing`, etc.
 - Clients/utilitaires (`frontend/src/lib/`) : `api.ts`, `keycloak.ts` (PKCE + normalisation ROPC), `preferences.ts`, `routine-order.ts`, `routine-progress.ts`, `analysis-chart.ts`.
 - Schémas : `frontend/src/schemas/onboarding.ts`.
-- Tests courants : **11 fichiers Vitest, 55 tests exécutés avec succès** (51 en Phase 1).
+- Tests courants : **12 fichiers Vitest, 63 tests exécutés avec succès** (51 en Phase 1, 55 avant l'ajout du billing/profil).
 - Scripts disponibles : `dev`, `build`, `build:dev`, `preview`, `lint`, `format`, `test`, `test:watch`, `test:coverage`.
 
 ## 4. Backend
@@ -77,7 +77,7 @@ Tests Maven courants : eureka 2, config 2, **profil-ms 51**, gateway 6 → **61 
 - Conversation : `repositories/conversation_store.py` (SQLite WAL, `owner_sub`, cascade, index).
 - Vision : `services/vision_service.py`, strictement `QUALITY_ONLY` ; lectures de fichiers bornées dans `api/v1/router.py`.
 - Outils : `tools/registry.py`, `tools/ingredient_rules.py` (7 outils read-only).
-- Tests courants : **170 pytest OK** (164 en Phase 1, + 4 limites d'upload et + 2 readiness).
+- Tests courants : **179 pytest OK** (164 en Phase 1, + 4 limites d'upload, + 2 readiness et + 9 limitation de requêtes).
 - Détail complet : voir `docs/AI_AUDIT.md`.
 
 ## 6. Données et persistance observées
@@ -116,15 +116,15 @@ Tests Maven courants : eureka 2, config 2, **profil-ms 51**, gateway 6 → **61 
 - Stack imposée par le CDC : Prisma, PostgreSQL, Vertex AI/Gemini, Cloud Storage, Konnect.
 - Google OAuth (UC-02), récupération de mot de passe (UC-05), vérification email (UC-06) : non prouvés dans le code inspecté.
 - Analyse cutanée sémantique, score santé, âge peau, détection de pathologies : volontairement absents (pas de modèle validé) — ne pas simuler.
-- UI abonnement/paiement et fournisseur de paiement réel : backend sandbox prouvé, UI absente, provider `NEEDS_VALIDATION`.
-- Administration complète (UC-62..72), RAG complet ≥ 50 cas (UC-73..79), notifications avancées (module 17), audit logs/correlation IDs/métriques complètes (module 18) : voir matrice de traçabilité.
+- Fournisseur de paiement réel : backend sandbox prouvé et UI `/subscription` branchée, mais aucun provider externe configuré (`NEEDS_VALIDATION`).
+- Administration complète (UC-62..72), RAG complet ≥ 50 cas (UC-73..79), rappels de routine (module 17), audit logs/correlation IDs/métriques complètes (module 18) : voir matrice de traçabilité.
 - gold set RAG de 8 cas seulement ; Ollama non exécuté réellement ; Chroma désactivé.
-- Secrets d'exécution, TLS/HSTS, rate limiting : risques P0/P1 détaillés dans `docs/SECURITY_AUDIT.md`.
+- Secrets d'exécution, TLS/HSTS, rate limiting distribué et quotas IA par plan : risques P0/P1 détaillés dans `docs/SECURITY_AUDIT.md`.
 
 ## 9. Méthode de vérification utilisée
 
 - Lecture du PDF via `pdftotext -layout` (le modèle ne lit pas directement les PDF).
 - `git status`, `git log`, inventaire `Get-ChildItem`.
 - Exécution réelle : frontend `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` ; routine-ms `npm test`, `npm run build`, `npm run lint` ; 4 services Maven `mvn -B test` ; ai-service `python -m pytest -q` ; `docker compose config --quiet` (profil par défaut et `ai`).
-- **Total courant : 339 tests exécutés, 0 échec** (`docs/TEST_AUDIT.md`).
-- Les fichiers générés par les builds (`frontend/src/routeTree.gen.ts`, `dist/`, `target/`, `__pycache__`) ne sont pas considérés comme des preuves fonctionnelles ; `routeTree.gen.ts` est restauré à son état Git après exécution des builds.
+- **Total courant : 356 tests exécutés, 0 échec** (`docs/TEST_AUDIT.md`).
+- Les fichiers générés par les builds (`dist/`, `target/`, `__pycache__`) ne sont pas considérés comme des preuves fonctionnelles. `frontend/src/routeTree.gen.ts` est généré par TanStack : la version versionnée reflète le build courant (elle inclut `/subscription`) mais n'est pas une preuve de test.

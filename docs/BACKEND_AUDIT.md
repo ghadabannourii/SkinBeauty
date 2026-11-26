@@ -1,7 +1,7 @@
 # BACKEND_AUDIT — DeepSkyn / SkinBeauty
 
 > Audit du code réel, Phase 1 le 2026-11-26 puis consolidé le 2026-11-26 après implémentation. Ce document complète `docs/audit/BACKEND_AUDIT.md` (statuts historiques `DONE/PARTIAL` convertis ici vers les statuts exigés par la mission).
-> Preuves courantes : `mvn -B test` sur 4 services (**61 tests Java**), `npm test` sur routine-ms (**53 tests**), `npm test` frontend (**55 tests**), `python -m pytest -q` (**170 tests**). Les chiffres de Phase 1 (48 Java, 164 Pytest) sont antérieurs aux ajouts décrits dans `docs/IMPLEMENTATION_PLAN.md`. Détail : `docs/TEST_AUDIT.md`.
+> Preuves courantes : `mvn -B test` sur 4 services (**61 tests Java**), `npm test` sur routine-ms (**53 tests**), `npm test` frontend (**63 tests**), `python -m pytest -q` (**179 tests**). Les chiffres de Phase 1 (48 Java, 164 Pytest) sont antérieurs aux ajouts décrits dans `docs/IMPLEMENTATION_PLAN.md`. Détail : `docs/TEST_AUDIT.md`.
 
 ## 1. Services et persistance
 
@@ -12,7 +12,7 @@
 | `gateway` | Spring Cloud Gateway | — | JWT Keycloak, allowlist d'issuers, rôles `user`/`admin`, route AI `order=0` (6 tests) |
 | `profil-ms` | Spring Boot 17 + JPA | MySQL `utilisateurs`, `analyses`, `alertes`, abonnements et paiements | Identité `sub`, profil, analyses, alertes, RabbitMQ, facturation sandbox (51 tests) |
 | `routine-ms` | NestJS + TypeORM | MongoDB | Génération/historique de routines, ownership, progression (53 tests) |
-| `ai-service` | FastAPI | SQLite conversations + store vectoriel mémoire | Chat/RAG/vision `QUALITY_ONLY`, `/ready` (170 tests) |
+| `ai-service` | FastAPI | SQLite conversations + store vectoriel mémoire | Chat/RAG/vision `QUALITY_ONLY`, `/ready`, limiteur local (179 tests) |
 
 Aucun Prisma, PostgreSQL, Cloud Storage ni Konnect dans le code : **déviation documentée** par rapport au CDC, conservation délibérée de l'architecture existante.
 
@@ -40,13 +40,13 @@ Aucun Prisma, PostgreSQL, Cloud Storage ni Konnect dans le code : **déviation d
 | Contrat RabbitMQ Java → NestJS | `IMPLEMENTED` | `skinbeauty.exchange` + routing keys explicites ; `RabbitMQPublisherContractTests` (2) |
 | Chat IA persistant | `PARTIALLY_IMPLEMENTED` | SQLite par `sub`, archives, citations ; Ollama non validé en réel |
 | Vision | `PARTIALLY_IMPLEMENTED` | contrôles qualité réels et lectures bornées, **aucun score ni diagnostic** |
-| Abonnement / paiement / webhook | `PARTIALLY_IMPLEMENTED` | sandbox serveur : catalogue, checkout `PENDING`, webhook HMAC signé/idempotent, entitlement dérivé du JWT, annulation conservant l'accès ; 11 tests `BillingSecurityTests`. Provider réel et UI absents |
-| Administration (hors CRUD utilisateurs) | `PARTIALLY_IMPLEMENTED` | `/api/v1/admin/billing/**` protégé par rôle et testé ; pas d'UI admin, de logs ou de paramètres |
+| Abonnement / paiement / webhook | `PARTIALLY_IMPLEMENTED` | sandbox serveur : catalogue, checkout `PENDING`, webhook HMAC signé/idempotent, entitlement dérivé du JWT, annulation conservant l'accès ; 11 tests `BillingSecurityTests`. UI `/subscription` branchée ; provider réel absent |
+| Administration (hors CRUD utilisateurs) | `PARTIALLY_IMPLEMENTED` | `/api/v1/admin/billing/**` protégé par rôle et testé ; listings branchés dans `/settings` (test de rendu admin absent), pas de logs ni de paramètres |
 
 ## 4. Défauts et risques
 
 1. **Facturation réelle** : sandbox HMAC vérifiée, aucun fournisseur externe configuré. `NEEDS_VALIDATION` / P0 pour la production.
-2. **UI abonnement** : routes backend présentes, aucune page frontend. `MISSING` / P1.
+2. **Fournisseur de paiement réel** : page `/subscription` branchée sur la sandbox signée, mais aucun provider externe configuré. `NEEDS_VALIDATION` / P0 pour la production.
 3. **Cloud Storage** : pas de stockage privé d'images ni d'URLs signées. `MISSING`.
 4. **Migration de production** : `keycloak_subject` nullable pour migration non destructive ; entités billing sans migration SQL versionnée (`ddl-auto=update`). `NEEDS_VALIDATION`.
 5. **Proxy Vite** : en développement, `/utilisateurs`, `/analyses`, `/alertes`, `/routines` contournent la Gateway ; la défense en profondeur reste assurée par profil-ms/routine-ms. À documenter comme usage dev uniquement.
@@ -56,4 +56,4 @@ Aucun Prisma, PostgreSQL, Cloud Storage ni Konnect dans le code : **déviation d
 
 ## 5. Conclusion
 
-Le backend existant est **réel et testé** sur l'identité, le profil, les analyses, les routines, le contrat RabbitMQ et la facturation sandbox. Les trous restants portent sur la validation avec un fournisseur de paiement réel, l'administration large, l'UI d'abonnement et la sécurisation de l'exposition réseau. Ils sont suivis dans `docs/IMPLEMENTATION_PLAN.md` et `docs/CDC_TRACEABILITY.md`.
+Le backend existant est **réel et testé** sur l'identité, le profil, les analyses, les routines, le contrat RabbitMQ et la facturation sandbox ; le frontend consume ces routes, y compris `/subscription` et les listings admin. Les trous restants portent sur la validation avec un fournisseur de paiement réel, l'administration large, les quotas IA par plan et la sécurisation de l'exposition réseau. Ils sont suivis dans `docs/IMPLEMENTATION_PLAN.md` et `docs/CDC_TRACEABILITY.md`.
