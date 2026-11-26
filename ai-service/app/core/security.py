@@ -52,23 +52,39 @@ def _public_key(settings: Settings) -> Any:
     return None
 
 
+def allowed_issuers(settings: Settings) -> tuple[str, ...]:
+    """Liste fermée d'issuers (séparés par des virgules).
+
+    Deux noms désignent le même realm : `keycloak:8099` pour les appels
+    internes/E2E et `localhost:8099` pour le token obtenu par le navigateur via
+    le proxy Vite. Une valeur unique reste supportée (compatibilité tests/CI).
+    """
+    return tuple(
+        issuer.strip()
+        for issuer in settings.AI_JWT_ISSUER.split(",")
+        if issuer.strip()
+    )
+
+
 async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
-    """Vérifie signature, exp, audience et issuer ; retourne les claims."""
+    """Vérifie signature, exp, audience et issuer (liste fermée) ; retourne les claims."""
+    issuers = allowed_issuers(settings)
     options = {
         "verify_aud": bool(settings.AI_JWT_AUDIENCE),
-        "verify_iss": bool(settings.AI_JWT_ISSUER),
+        # PyJWT ne sait comparer qu'un seul issuer : on applique nous-mêmes la
+        # liste fermée après décodage pour garder une sémantique OU explicite.
+        "verify_iss": False,
         "require": ["sub", "exp"],
     }
     try:
         # get_unverified_header() peut lever DecodeError sur un token mal formé :
         # ce doit être un 401, jamais une erreur interne 500.
         key = _verification_key_sync(token, settings)
-        return jwt.decode(
+        claims = jwt.decode(
             token,
             key=key,
             algorithms=[settings.AI_JWT_ALGORITHM],
             audience=settings.AI_JWT_AUDIENCE or None,
-            issuer=settings.AI_JWT_ISSUER or None,
             options=options,
         )
     except AIError:
@@ -76,6 +92,11 @@ async def verify_token(token: str, settings: Settings) -> dict[str, Any]:
     except jwt.PyJWTError as exc:
         logger.warning("jwt_refused reason=%s", type(exc).__name__)
         raise AIError(401, "UNAUTHENTICATED", "Token JWT invalide ou expiré.") from None
+
+    if issuers and claims.get("iss") not in issuers:
+        logger.warning("jwt_refused reason=issuer_not_allowed")
+        raise AIError(401, "UNAUTHENTICATED", "Token JWT invalide ou expiré.")
+    return claims
 
 
 def _verification_key_sync(token: str, settings: Settings) -> Any:

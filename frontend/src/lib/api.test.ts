@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccessToken } from "./keycloak";
-import { configApi, formatAlerteDate, meApi, utilisateurApi } from "./api";
+import { configApi, formatAlerteDate, meApi, routineApi, utilisateurApi } from "./api";
 
 vi.mock("./keycloak", () => ({
   getAccessToken: vi.fn(),
@@ -63,6 +63,38 @@ describe("couche API — transport et identité", () => {
     expect(profil.id).toBe(7);
     const [url] = fetchMock.mock.calls[0] as [string];
     expect(url).toBe("/api/v1/me/profile");
+  });
+
+  it("lit le suivi journalier avec filtres date/period explicites", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }));
+
+    await routineApi.getProgress(7, "2026-11-26", "AM");
+
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(url).toBe("/routines/user/7/progress?date=2026-11-26&period=AM");
+  });
+
+  it("persiste les ordres accomplis sans envoyer de userId dans le corps", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ completed: true }), { status: 201 }));
+
+    await routineApi.upsertProgress(7, {
+      date: "2026-11-26",
+      period: "PM",
+      routineId: "routine-id",
+      completedStepOrders: [1, 2],
+      totalSteps: 2,
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/routines/user/7/progress");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      date: "2026-11-26",
+      period: "PM",
+      routineId: "routine-id",
+      completedStepOrders: [1, 2],
+      totalSteps: 2,
+    });
   });
 
   it("formate la date d'alerte renvoyée par profil-ms (dateCreation)", () => {

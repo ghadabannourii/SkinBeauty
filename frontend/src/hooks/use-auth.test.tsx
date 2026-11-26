@@ -18,10 +18,12 @@ vi.mock("@/lib/api", () => ({
 }));
 
 const getProfile = vi.mocked(meApi.getProfile);
+const createOrLink = vi.mocked(meApi.createOrLink);
 
 describe("useAuth — identité dérivée du sub", () => {
   beforeEach(() => {
     getProfile.mockReset();
+    createOrLink.mockReset();
   });
 
   it("résout l'utilisateur via /me/profile, sans deviner son identité par email", async () => {
@@ -51,5 +53,37 @@ describe("useAuth — identité dérivée du sub", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.currentUser).toBeNull();
     expect(result.current.needsOnboarding).toBe(true);
+  });
+
+  it("notifie les autres instances après une liaison JIT (dashboard non vide)", async () => {
+    const linked = {
+      id: 15,
+      nom: "Test",
+      prenom: "PKCE",
+      email: "pkce.test@skinbeauty.tn",
+      typePeau: "III",
+      keycloakSubject: "sub-pkce",
+    };
+    let linkedInBackend = false;
+    getProfile.mockImplementation(async () => {
+      if (!linkedInBackend) throw new Error("404: Aucun profil lié");
+      return linked;
+    });
+    createOrLink.mockImplementation(async () => {
+      linkedInBackend = true;
+      return linked;
+    });
+
+    const gate = renderHook(() => useAuth());
+    const dashboard = renderHook(() => useAuth());
+
+    await waitFor(() => expect(gate.result.current.needsOnboarding).toBe(true));
+    await waitFor(() => expect(dashboard.result.current.needsOnboarding).toBe(true));
+
+    await gate.result.current.linkProfile("III");
+
+    await waitFor(() => expect(dashboard.result.current.currentUser?.id).toBe(15));
+    await waitFor(() => expect(dashboard.result.current.needsOnboarding).toBe(false));
+    expect(getProfile.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 });

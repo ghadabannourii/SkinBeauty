@@ -10,12 +10,19 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import tn.esprit.microservice.profilms.security.AllowedIssuersValidator;
 import tn.esprit.microservice.profilms.security.KeycloakRoleConverter;
 
 /**
@@ -33,6 +40,27 @@ public class SecurityConfig {
 
     @Value("${skinbeauty.cors.allowed-origins:http://localhost:3000,http://localhost:8083}")
     private String allowedOrigins;
+
+    @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}")
+    private String jwkSetUri;
+
+    @Value("${skinbeauty.jwt.allowed-issuers}")
+    private String allowedIssuers;
+
+    /**
+     * Décodeur JWT explicite : remplace l'issuer unique auto-configuré par une
+     * liste fermée, afin d'accepter aussi les tokens du parcours navigateur
+     * (issuer `localhost`) sans affaiblir la validation de signature ni d'expiration.
+     */
+    @Bean
+    public JwtDecoder jwtDecoder() {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(
+                new JwtTimestampValidator(),
+                AllowedIssuersValidator.fromCommaSeparated(allowedIssuers));
+        decoder.setJwtValidator(validator);
+        return decoder;
+    }
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AmbientBackground } from "@/components/skin-beauty/AmbientBackground";
-import { login } from "@/lib/keycloak";
+import { login, startAuthorizationFlow } from "@/lib/keycloak";
 import { Loader2, ShieldCheck } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
@@ -26,10 +26,22 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const navigate = useNavigate();
+  // Le formulaire mot de passe ne subsiste que pour les démonstrations locales
+  // qui ont explicitement opt-in. Le parcours normal passe par Keycloak (PKCE).
+  const ropcDemoEnabled = import.meta.env.VITE_ENABLE_ROPC_LOGIN === "true";
+
+  const redirectToKeycloak = async (flow: "login" | "register") => {
+    setLoading(true);
+    try {
+      await startAuthorizationFlow(flow);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Redirection Keycloak impossible");
+      setLoading(false);
+    }
+  };
 
   /**
-   * Tentative de connexion via Keycloak.
-   * En développement local sans Keycloak, on redirige directement.
+   * Tentative de connexion via Keycloak (mode démonstration ROPC uniquement).
    */
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,9 +56,8 @@ function AuthPage() {
         toast.success("Connexion réussie ✨");
         setTimeout(() => navigate({ to: "/dashboard" }), 500);
       } else {
-        // ── Inscription (démo — en production via l'API Admin Keycloak) ──
-        toast.success("Compte créé ! Connectez-vous avec vos identifiants. 💖");
-        setMode("login");
+        // Inscription réelle : Keycloak crée le compte puis revient avec un code.
+        await redirectToKeycloak("register");
       }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Erreur de connexion";
@@ -102,81 +113,97 @@ function AuthPage() {
           </p>
         </div>
 
-        {/* Toggle Login / Register */}
-        <div className="flex p-1 rounded-full bg-white/60 dark:bg-white/5 border border-border mb-6">
-          {(["login", "register"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMode(m)}
-              className={`flex-1 py-2 rounded-full text-xs font-medium tracking-wider uppercase transition-all ${
-                mode === m ? "bg-foreground text-background shadow" : "text-muted-foreground"
-              }`}
-            >
-              {m === "login" ? "Connexion" : "Inscription"}
-            </button>
-          ))}
-        </div>
+        {ropcDemoEnabled ? (
+          <>
+            {/* Toggle Login / Register — démonstration locale uniquement */}
+            <div className="flex p-1 rounded-full bg-white/60 dark:bg-white/5 border border-border mb-6">
+              {(["login", "register"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  className={`flex-1 py-2 rounded-full text-xs font-medium tracking-wider uppercase transition-all ${
+                    mode === m ? "bg-foreground text-background shadow" : "text-muted-foreground"
+                  }`}
+                >
+                  {m === "login" ? "Connexion" : "Inscription"}
+                </button>
+              ))}
+            </div>
 
-        {/* Form */}
-        <form onSubmit={submit} className="space-y-4">
-          <AnimatePresence mode="wait">
-            {mode === "register" && (
-              <motion.div
-                key="name"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.3 }}
+            <form onSubmit={submit} className="space-y-4">
+              <AnimatePresence mode="wait">
+                {mode === "register" && (
+                  <motion.div
+                    key="name"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.3 }}
+                  >
+                    <Field
+                      label="Votre prénom"
+                      type="text"
+                      placeholder="Ghada"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <Field
+                label="Email"
+                type="email"
+                placeholder="ghada@skinbeauty.tn"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <Field
+                label="Mot de passe"
+                type="password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary text-primary-foreground font-medium shadow-glow hover:-translate-y-0.5 hover:scale-[1.01] active:scale-95 transition-all mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <Field
-                  label="Votre prénom"
-                  type="text"
-                  placeholder="Ghada"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <Field
-            label="Email"
-            type="email"
-            placeholder="ghada@skinbeauty.tn"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <Field
-            label="Mot de passe"
-            type="password"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary text-primary-foreground font-medium shadow-glow hover:-translate-y-0.5 hover:scale-[1.01] active:scale-95 transition-all mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {loading && <Loader2 className="size-4 animate-spin" />}
-            {mode === "login" ? "Se connecter ✨" : "Créer mon compte 💖"}
-          </button>
-        </form>
-
-        {/* Switch mode */}
-        <p className="text-center text-xs text-muted-foreground mt-6">
-          {mode === "login" ? "Nouveau sur SkinBeauty ?" : "Déjà un compte ?"}{" "}
-          <button
-            onClick={() => setMode(mode === "login" ? "register" : "login")}
-            className="text-rose font-medium underline-offset-4 hover:underline"
-          >
-            {mode === "login" ? "Créer un compte" : "Se connecter"}
-          </button>
-        </p>
+                {loading && <Loader2 className="size-4 animate-spin" />}
+                {mode === "login" ? "Se connecter ✨" : "Créer mon compte 💖"}
+              </button>
+            </form>
+          </>
+        ) : (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => void redirectToKeycloak("login")}
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary text-primary-foreground font-medium shadow-glow hover:-translate-y-0.5 transition-all disabled:opacity-60"
+            >
+              {loading && <Loader2 className="size-4 animate-spin" />}
+              Se connecter avec Keycloak ✨
+            </button>
+            <button
+              type="button"
+              onClick={() => void redirectToKeycloak("register")}
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 py-3.5 rounded-full border border-border font-medium hover:bg-foreground/5 transition-all disabled:opacity-60"
+            >
+              Créer un compte 💖
+            </button>
+            <p className="text-center text-[10px] text-muted-foreground leading-relaxed">
+              Inscription et connexion traitées par Keycloak (Authorization Code + PKCE). Aucun mot
+              de passe ne transite par l'application.
+            </p>
+          </div>
+        )}
 
         {/* Info Keycloak */}
         <motion.div

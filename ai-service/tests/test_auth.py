@@ -6,6 +6,7 @@ import json
 import time
 
 import jwt
+import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app.core.config import Settings
@@ -62,6 +63,49 @@ async def test_wrong_issuer_rejected(make_client, auth_settings, token_factory):
     client = make_client(auth_settings, headers={"Authorization": f"Bearer {token}"})
     response = await client.get("/api/v1/ai/conversations")
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "issuer",
+    [
+        "http://keycloak:8099/realms/SkinBeautyRealm",
+        "http://localhost:8099/realms/SkinBeautyRealm",
+    ],
+)
+async def test_both_keycloak_issuers_accepted(
+    make_client, auth_settings, token_factory, issuer
+):
+    """Le token navigateur et le token interne désignent le même realm."""
+    settings = auth_settings.model_copy(
+        update={
+            "AI_JWT_ISSUER": (
+                "http://keycloak:8099/realms/SkinBeautyRealm,"
+                "http://localhost:8099/realms/SkinBeautyRealm"
+            )
+        }
+    )
+    token = token_factory(iss=issuer)
+    client = make_client(settings, headers={"Authorization": f"Bearer {token}"})
+    response = await client.get("/api/v1/ai/conversations")
+    assert response.status_code == 200
+
+
+async def test_unknown_issuer_rejected_even_with_allowlist(
+    make_client, auth_settings, token_factory
+):
+    settings = auth_settings.model_copy(
+        update={
+            "AI_JWT_ISSUER": (
+                "http://keycloak:8099/realms/SkinBeautyRealm,"
+                "http://localhost:8099/realms/SkinBeautyRealm"
+            )
+        }
+    )
+    token = token_factory(iss="http://evil.example/realms/SkinBeautyRealm")
+    client = make_client(settings, headers={"Authorization": f"Bearer {token}"})
+    response = await client.get("/api/v1/ai/conversations")
+    assert response.status_code == 401
+    assert envelope(response)["code"] == "UNAUTHENTICATED"
 
 
 async def test_valid_token_allows_chat(make_client, auth_settings, token_factory, seeded_store, mock_llm):

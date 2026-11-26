@@ -16,6 +16,10 @@
 const KEYCLOAK_URL = import.meta.env.VITE_KEYCLOAK_URL ?? "";
 const REALM = import.meta.env.VITE_KEYCLOAK_REALM ?? "SkinBeautyRealm";
 const CLIENT_ID = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? "skinbeauty-frontend";
+/** Origine de la page d'accueil de l'application (doit être déclarée dans Keycloak). */
+export const AUTH_CALLBACK_PATH = "/auth-callback";
+const PKCE_STORAGE_KEY = "skinbeauty.pkce";
+const PKCE_MAX_AGE_MS = 10 * 60 * 1000;
 
 // ─── Token store en mémoire (plus sûr que localStorage) ──────────────────────
 
@@ -44,10 +48,158 @@ const TOKEN_URL = `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token
 const USERINFO_URL = `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/userinfo`;
 const LOGOUT_URL = `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/logout`;
 
+// ─── Autorisation OIDC + PKCE (flux recommandé) ──────────────────────────────
+// Les secrets d'échange (code_verifier, state) vivent en sessionStorage et sont
+// supprimés dès le retour de Keycloak. Les tokens, eux, restent en mémoire.
+
+export type AuthFlowMode = "login" | "register";
+
+export interface PkceChallenge {
+  verifier: string;
+  state: string;
+  challenge: string;
+}
+
+export interface PkceSession {
+  verifier: string;
+  state: string;
+  mode: AuthFlowMode;
+  createdAt: number;
+}
+
+export interface AuthorizationUrlOptions {
+  mode: AuthFlowMode;
+  state: string;
+  challenge: string;
+  redirectUri: string;
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** Génère un `code_verifier` aléatoire (RFC 7636, 32 octets minimum). */
+export function createCodeVerifier(
+  random: Uint8Array = crypto.getRandomValues(new Uint8Array(32)),
+): string {
+  if (random.length < 32) throw new Error("code_verifier trop court");
+  return toBase64Url(random);
+}
+
+/** Dérive le `code_challenge` S256 ; aucun secret n'est envoyé à Keycloak. */
+export async function createCodeChallenge(verifier: string): Promise<string> {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    throw new Error("WebCrypto requis pour PKCE (S256)");
+  }
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+/** URL publique vers Keycloak. `mode=register` ouvre la page d'inscription réelle. */
+export function buildAuthorizationUrl({
+  mode,
+  state,
+  challenge,
+  redirectUri,
+}: AuthorizationUrlOptions): string {
+  const endpoint = mode === "register" ? "registrations" : "auth";
+  const params = new URLSearchParams({
+    client_id: CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "openid profile email roles",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state,
+  });
+  return `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/${endpoint}?${params}`;
+}
+
+/** URI de retour : configurable en build, sinon déduite de l'origine courante. */
+export function getRedirectUri(): string {
+  const configured = import.meta.env.VITE_AUTH_REDIRECT_URI;
+  if (configured) return configured;
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}${AUTH_CALLBACK_PATH}`;
+  }
+  return `http://localhost:8083${AUTH_CALLBACK_PATH}`;
+}
+
+/** Vérifie l'anti-CSRF `state` et la fraîcheur de la session PKCE. */
+export function isValidPkceState(
+  stored: PkceSession | null,
+  returnedState: string | null,
+  now: number = Date.now(),
+): boolean {
+  if (!stored || !returnedState) return false;
+  if (stored.state !== returnedState) return false;
+  return now - stored.createdAt <= PKCE_MAX_AGE_MS && now >= stored.createdAt;
+}
+
+/** Démarre une connexion ou une inscription via le serveur d'identité. */
+export async function startAuthorizationFlow(mode: AuthFlowMode): Promise<void> {
+  const verifier = createCodeVerifier();
+  const state = toBase64Url(crypto.getRandomValues(new Uint8Array(24)));
+  const challenge = await createCodeChallenge(verifier);
+  const redirectUri = getRedirectUri();
+  const session: PkceSession = { verifier, state, mode, createdAt: Date.now() };
+  sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(session));
+  window.location.assign(buildAuthorizationUrl({ mode, state, challenge, redirectUri }));
+}
+
+function storeTokens(tokens: KeycloakTokens): void {
+  _accessToken = tokens.access_token;
+  _refreshToken = tokens.refresh_token;
+  _tokenExpiry = Date.now() + tokens.expires_in * 1000 - 10000; // -10s marge
+}
+
+/** Échange le code d'autorisation contre des tokens ; le verifier prouve PKCE. */
+export async function completeAuthorizationFlow(
+  code: string,
+  state: string,
+): Promise<KeycloakTokens> {
+  const raw = sessionStorage.getItem(PKCE_STORAGE_KEY);
+  sessionStorage.removeItem(PKCE_STORAGE_KEY);
+  let stored: PkceSession | null = null;
+  if (raw) {
+    try {
+      stored = JSON.parse(raw) as PkceSession;
+    } catch {
+      stored = null;
+    }
+  }
+  if (!isValidPkceState(stored, state)) {
+    throw new Error("État PKCE invalide ou expiré — réessayez de vous connecter");
+  }
+  if (!stored) throw new Error("Session PKCE introuvable");
+
+  const params = new URLSearchParams({
+    grant_type: "authorization_code",
+    client_id: CLIENT_ID,
+    code,
+    redirect_uri: getRedirectUri(),
+    code_verifier: stored.verifier,
+  });
+  const res = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error_description ?? "Échange du code d'autorisation refusé");
+  }
+  const tokens = (await res.json()) as KeycloakTokens;
+  storeTokens(tokens);
+  return tokens;
+}
+
 /**
  * Connexion avec username + password (Resource Owner Password Credentials).
- * Utilisé pour la démonstration en développement.
- * En production, utiliser le flow Authorization Code + PKCE.
+ * LEGACY : conservé uniquement pour les scripts de démonstration locale avec
+ * `VITE_ENABLE_ROPC_LOGIN=true`. L'UI de production utilise le flux
+ * Authorization Code + PKCE (startAuthorizationFlow/completeAuthorizationFlow).
  */
 export async function login(username: string, password: string): Promise<KeycloakTokens> {
   const params = new URLSearchParams({
@@ -70,9 +222,7 @@ export async function login(username: string, password: string): Promise<Keycloa
   }
 
   const tokens: KeycloakTokens = await res.json();
-  _accessToken = tokens.access_token;
-  _refreshToken = tokens.refresh_token;
-  _tokenExpiry = Date.now() + tokens.expires_in * 1000 - 10000; // -10s marge
+  storeTokens(tokens);
 
   return tokens;
 }
@@ -97,9 +247,7 @@ export async function refreshToken(): Promise<void> {
 
   if (res.ok) {
     const tokens: KeycloakTokens = await res.json();
-    _accessToken = tokens.access_token;
-    _refreshToken = tokens.refresh_token;
-    _tokenExpiry = Date.now() + tokens.expires_in * 1000 - 10000;
+    storeTokens(tokens);
   } else {
     // Token expiré — forcer reconnexion
     logout();

@@ -1,8 +1,8 @@
 # Rapport final d'implémentation — SkinBeauty / DeepSkyn
 
-> **Date** : 2026-11-19
+> **Date** : 2026-11-19 · **dernière mise à jour** : 2026-11-26 (phase 9)
 > **Mission** : transformer le PFE existant en plateforme Full Stack sécurisée et testée, avec FastAPI, Ollama, LLM et RAG, **sans reconstruire l'architecture microservices**.
-> **Règle appliquée du début à la fin** : aucun statut `DONE` sans code + persistance + test exécuté + documentation. Aucune commande destructive (`git reset --hard`, `git clean`, `git checkout .`). Aucun lockfile supprimé. `frontend/src/routeTree.gen.ts` intact. Aucun commit, push ni réécriture d'historique.
+> **Règle appliquée du début à la fin** : aucun statut `DONE` sans code + persistance + test exécuté + documentation. Aucune commande destructive (`git reset --hard`, `git clean`, `git checkout .`). Aucun lockfile supprimé. `frontend/src/routeTree.gen.ts` n'a pas été édité manuellement (régénéré par le générateur TanStack). Aucune réécriture d'historique ; les commits sont faits sur `fix/e2e-fullstack-hardening` et poussés.
 
 ---
 
@@ -14,14 +14,14 @@
 | Identité et contrôle d'accès | ✅ `sub` Keycloak comme seule source d'identité, `keycloakSubject` unique, ownership backend, admin non prioritaire — 13 + 8 + 14 tests |
 | Fiabilité événements | ✅ Envelope versionnée, `eventId`, DLQ, retry, idempotence — 5 + 2 tests |
 | Service IA autonome | ✅ FastAPI, 8 endpoints, RAG sourcé, 7 outils read-only, conversations par `sub`, vision sans diagnostic — **151 tests Pytest** |
-| Tests globaux | ✅ **247 tests automatisés, 0 échec** et CI GitHub **9/9 jobs verts** (voir `docs/TEST_REPORT.md`) |
+| Tests globaux | ✅ **288 tests automatisés, 0 échec** après phase 9 (36 Vitest + 53 Jest + 38 + 6 JUnit + 155 Pytest) ; CI GitHub historique **9/9 jobs verts** (voir `docs/TEST_REPORT.md`) |
 | CI indépendante | ✅ `.github/workflows/ci.yml`, 6 jobs, caches, actions versionnées, 0 `continue-on-error` |
 | Docker | ✅ Profil `ai` optionnel ajouté, 12 services historiques inchangés, `config --quiet` et `docker build` verts |
-| Sécurité résiduelle | ⚠️ **ROPC sans PKCE/BFF** — risque majeur ouvert (M-11) |
+| Sécurité résiduelle | ⚠️ **PKCE vérifié en navigateur, mais pas de BFF/cookies HttpOnly** et session perdue au rechargement (M-11, SEC-01/SEC-06). ROPC relégué derrière un flag. |
 | Validation IA réelle | ⚠️ Aucun appel Ollama/Chroma, RAG sur 8 cas seulement, métriques sous les cibles |
-| Exigences | **11 DONE / 23 PARTIAL / 3 BROKEN / 9 MISSING / 0 PROPOSED** = 46 |
+| Exigences | **13 DONE / 25 PARTIAL / 0 BROKEN / 8 MISSING / 0 PROPOSED** = 46 |
 
-**Conclusion** : la plateforme est **fonctionnelle, sécurisée dans ses flux critiques et vérifiable de bout en bout en local**. Elle est **admissible comme démonstration PFE**. Elle n'est **pas prête pour une mise en production avec données de santé réelles** : les trois points bloquants sont le flux d'authentification ROPC, l'absence de validation réelle du modèle IA et l'absence de tests E2E/persistance.
+**Conclusion** : la plateforme est **fonctionnelle, sécurisée dans ses flux critiques et vérifiable de bout en bout en local**. Elle est **admissible comme démonstration PFE**. Elle n'est **pas prête pour une mise en production avec données de santé réelles** : les points bloquants restants sont l'absence de BFF/session persistante, l'absence de validation réelle du modèle IA et l'absence de tests E2E automatisés (Playwright). La phase 9 a levé les deux blocages historiques qu'étaient l'inscription factice et le drag-and-drop non persisté.
 
 ---
 
@@ -62,7 +62,7 @@ Rapport : `docs/AI_EVALUATION_REPORT.md`.
 
 - Auth/ownership/routes privées et affichage de données réelles : ✅.
 - Chatbot IA **non câblé** dans l'UI : ❌.
-- PKCE/BFF et E2E navigateur : ❌ (voir risques).
+- PKCE/E2E navigateur : ✅ depuis la phase 9 ; BFF toujours ❌ (voir risques).
 
 ### Phase 8 — DevOps, monitoring, documentation · **PARTIAL**
 
@@ -70,6 +70,15 @@ Rapport : `docs/AI_EVALUATION_REPORT.md`.
 - `docker-compose.yml` : profil `ai` optionnel (Ollama + FastAPI), volumes `ollama_data`/`chroma_data`, healthchecks. La pile historique reste à 12 services par défaut.
 - Documentation finale : `FINAL_IMPLEMENTATION_REPORT.md`, `TEST_REPORT.md`, `SECURITY_REPORT.md`, `AI_EVALUATION_REPORT.md`, `DEPLOYMENT_GUIDE.md`, `REQUIREMENTS_TRACEABILITY.md`, `API_CONTRACTS.md`.
 - Monitoring : Prometheus/Grafana présents mais **2 cibles mortes, 0 dashboard** ; `/api/v1/ai/metrics` sans PII ajouté.
+
+### Phase 9 — Durcissement E2E full-stack · **DONE pour le périmètre visé**
+
+- **Inscription réelle** : Keycloak `registrationAllowed`, rôle `user` par défaut, parcours Authorization Code + PKCE vérifié de `/auth` jusqu'au tableau de bord avec création effective d'un compte et liaison JIT du profil en MySQL.
+- **Issuer JWT** : liste fermée acceptant `http://keycloak:8099/...` (Docker/E2E) et `http://localhost:8099/...` (navigateur) dans profil-ms, Gateway et ai-service, sans affaiblir la vérification JWKS/expiration.
+- **Drag-and-drop** : ordre des étapes et progression journalière persistés et relus depuis MongoDB (`RESULT OK`).
+- **CORS** : origines de dev ajoutées à profil-ms (`403` → `201` vérifié).
+- **Dashboard** : événement `skinbeauty:profile-linked` pour rafraîchir toutes les instances de `useAuth` après liaison JIT.
+- 288 tests au total, 0 échec ; détails, commandes et risques : `docs/implementation/PHASE_9_REPORT.md`.
 
 ---
 
@@ -86,6 +95,8 @@ Rapport : `docs/AI_EVALUATION_REPORT.md`.
 | `.npmrc` avec `legacy-peer-deps=true` | `reflect-metadata` 0.2.2 vs peer `^0.1.0` — versions inchangées | `backend/routine-ms/.npmrc` |
 | ChromaDB embarqué (`PersistentClient`) → 2 conteneurs au lieu de 3 | L'adaptateur n'utilise pas de serveur réseau ; volume persistent équivalent | `docs/DEPLOYMENT_GUIDE.md` §7 |
 | `frontend/.prettierrc` `printWidth: 100`, `endOfLine: "auto"` | Dépôt à fins de ligne mixtes LF/CRLF | — |
+| Accepter deux noms d'issuer pour le même realm (`keycloak:8099`, `localhost:8099`) | Forcer le Host interne casserait les URLs de connexion générées par Keycloak pour le navigateur ; la liste reste fermée | `docs/implementation/PHASE_9_REPORT.md` §3 |
+| Tokens PKCE conservés en mémoire | Évite `localStorage` (XSS) ; le correctif de fond est un BFF, pas un stockage navigateur | `docs/implementation/PHASE_9_REPORT.md` §6 |
 
 ---
 
@@ -95,10 +106,10 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 
 | Statut | Nombre | Exemples |
 |---|---|---|
-| **DONE** | 11 | R-09, R-11, R-23, M-01, M-02, M-03, M-09, M-10, M-12, M-17, R-25 |
-| **PARTIAL** | 23 | R-03 (ROPC), R-05, R-14, R-26, M-04…M-08, M-13…M-16, M-20 |
-| **BROKEN** | 3 | **R-01** inscription (toast seulement), **R-12** drag-and-drop, **M-11** ROPC sans PKCE/BFF |
-| **MISSING** | 9 | R-02 Google OAuth, R-04 onboarding 9 étapes, R-15/R-16/R-17/R-19 premium/paiement, R-18/R-21 stockage, R-22 cloud, cible 80 % couverture |
+| **DONE** | 13 | R-01 inscription réelle, R-09, R-11, R-12 DnD persisté, R-23, M-01, M-02, M-03, M-09, M-10, M-12, M-17, R-25 |
+| **PARTIAL** | 25 | R-03/M-11 (PKCE sans BFF), R-04 (JIT minimal), R-05, R-14, R-26, M-04…M-08, M-13…M-16, M-20 |
+| **BROKEN** | 0 | Aucun après phase 9 |
+| **MISSING** | 8 | R-02 Google OAuth, R-15/R-16/R-17/R-19 premium/paiement, R-18/R-21 stockage, R-22 cloud, cible 80 % couverture |
 | **PROPOSED** | 0 | Déviations classées ailleurs, jamais comme `DONE` artificiel |
 
 **Aucune ligne n'a été promue `DONE` seulement parce qu'une page ou un bouton existe.**
@@ -109,7 +120,10 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 
 | ID | Risque | Criticité | Traitement recommandé |
 |---|---|---|---|
-| SEC-01 | ROPC en navigateur, pas de PKCE/BFF, tokens en mémoire | **Haute** | Authorization Code + PKCE, BFF avec cookies `HttpOnly; Secure; SameSite=Strict`, E2E login/logout |
+| SEC-01 | PKCE vérifié en navigateur, mais pas de BFF/cookies `HttpOnly; Secure; SameSite=Strict` ; ROPC relégué derrière `VITE_ENABLE_ROPC_LOGIN=true` | **Haute** | BFF + cookies HttpOnly ; faire passer tout le trafic par la Gateway |
+| SEC-06 | Session perdue au rechargement : les tokens PKCE restent en mémoire (observé en direct) | **Haute** | BFF/cookies HttpOnly ou réauthentification silencieuse `prompt=none` ; ne pas migrer les tokens vers `localStorage` |
+| CFG-01 | Réglages live du realm appliqués via Admin API ; le JSON d'import est à jour mais Keycloak ne réimporte pas un realm existant | Moyenne | Procédure d'apply idempotente au déploiement (vérifier `registrationAllowed`, composite `default-roles-<realm>`, redirect URIs) |
+| QA-03 | Rafraîchissement du dashboard après liaison JIT couvert par test Vitest ; non rejoué en navigateur avec un 2ᵉ compte (session SSO Keycloak persistante). `201` + ligne MySQL vérifiés | Faible | Rejouer le parcours en session navigateur propre |
 | SEC-02 | Secrets en clair dans la configuration de démo | **Haute** | Env + coffre (Vault/SOPS), rotation |
 | AI-01 | Aucun appel Ollama/Chroma réel ; modèles non validés | **Haute** | Télécharger `llama3.1:8b` + `nomic-embed-text`, tests d'intégration, calibrer seuils |
 | AI-02 | RAG sur 8 cas : P@5 0,500 ; refus 0,000 au seuil smoke-test | **Haute** | Jeu ≥ 50 cas, embeddings sémantiques, cibles mesurées avant claim |
@@ -122,7 +136,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 | OPS-01 | DLQ sans rejeu ni alerte | Moyenne | Script de rejeu + métrique `dlq_depth` |
 | OPS-02 | 2 cibles Prometheus mortes, 0 dashboard Grafana | Moyenne | Scrape configs + dashboards + alertes |
 | OPS-03 | CI **`success`** sur `backend+fastAPI` (run `44638826563`, commit `5578e6d`) : 9/9 jobs verts, **0 vulnérabilité** (`npm audit` ×2 + `pip-audit`) | Faible (résiduel) | Maintenir les audits à chaque évolution ; le rejeu du job gateway après incident Maven Central transitoire est documenté dans `docs/TEST_REPORT.md` §2.6 |
-| GIT-01 | Changements commités et poussés sur `backend+fastAPI` (pas de merge dans `main`, décision utilisateur) | Information | Fusionner dans `main` uniquement sur validation utilisateur |
+| GIT-01 | Commit `1658ad9` poussé sur `fix/e2e-fullstack-hardening` (depuis `backend+fastAPI`) ; phase 9 en attente de commit sur la même branche | Information | Fusionner dans `main` uniquement sur validation utilisateur |
 
 ---
 
@@ -141,13 +155,25 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 | `docker build -t skinbeauty/ai-service:verify ./ai-service` | ✅ image construite |
 | `git diff --check` | ✅ 0 erreur |
 
-**Total : 247 tests automatisés, 0 échec.** Détail complet dans `docs/TEST_REPORT.md` (§2.6 pour l'historique du run GitHub Actions).
+**Phase 9 (2026-11-26)** :
+
+| Commande | Résultat |
+|---|---|
+| `npm test -- --run`, `npx tsc --noEmit`, `npm run lint`, `npm run build` (frontend) | ✅ 36/36 tests, 0 erreur TS, 0 erreur lint (10 avertissements), build OK |
+| `npm test`, `npm run build` (routine-ms) | ✅ 53/53 tests, 6 suites, build OK |
+| `mvn -q test` (profil-ms / gateway) | ✅ `MAVEN_EXIT=0` (38 tests profil-ms, 0 échec) |
+| `python -m pytest -q` (ai-service) | ✅ 155 passed |
+| `python sb_verify_phase2.py` (pile live) | ✅ `ORDER_PERSISTED [1,2,3,4]`, `PROGRESS_PERSISTED [1]`, `RESULT OK` |
+| `python sb_issuer_probe.py` (avant/après correctif) | ✅ `401` → `200` pour les deux issuers sur profil-ms, routine-ms et Gateway |
+| Parcours navigateur `/auth` → `/auth-callback` → `/dashboard` | ✅ compte Keycloak créé, `POST /me/profile` 201, ligne MySQL id 15 |
+
+**Total : 288 tests automatisés, 0 échec.** Détail complet dans `docs/TEST_REPORT.md` (§2.6 pour l'historique du run GitHub Actions) et `docs/implementation/PHASE_9_REPORT.md`.
 
 ---
 
 ## 7. Ce qui reste à faire avant une mise en production
 
-1. **Migrer l'authentification** vers Authorization Code + PKCE avec BFF (SEC-01).
+1. **Compléter l'authentification** par un BFF avec cookies HttpOnly et une session qui survit au rechargement (SEC-01/SEC-06) — le flux PKCE est déjà opérationnel.
 2. **Brancher l'IA réellement** : Ollama + modèles, Chroma persistant, jeu doré ≥ 50 cas, métriques mesurées (AI-01/AI-02).
 3. **Persister les conversations** et ajouter un audit des accès (AI-03, SEC-05).
 4. **Ajouter E2E Playwright et Testcontainers** (QA-01/QA-02).
@@ -155,7 +181,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 6. **Externaliser les secrets, chiffrer les volumes, fournir les migrations SQL** `keycloakSubject` (SEC-02/SEC-03).
 7. **Compléter monitoring/alerting** et rejeu DLQ (OPS-01/OPS-02).
 8. **Maintenir la posture 0 vulnérabilité** (OPS-03) : rejouer `npm audit` + `pip-audit` à chaque montée de dépendance ; les corrections appliquées sont dans le commit `5578e6d`.
-9. **Décider de la fusion vers `main`** (GIT-01) : les changements sont déjà commités et poussés sur `backend+fastAPI`, sans merge ni réécriture d'historique.
+9. **Décider de la fusion vers `main`** (GIT-01) : le socle est commité/poussé sur `fix/e2e-fullstack-hardening`, sans merge ni réécriture d'historique.
 
 ---
 
@@ -163,7 +189,7 @@ La matrice autoritaire est `docs/audit/REQUIREMENTS_TRACEABILITY.md` (46 lignes)
 
 La mission a été menée **sans casser l'existant** : l'architecture microservices d'origine est intacte, les trois correctifs préexistants ont été préservés puis commités, et chaque promesse de sécurité ou de test a été vérifiée par une commande réelle. Les faiblesses historiques les plus graves — identité implicite `userId=1`, IDOR, admin tout-puissant, RabbitMQ non idempotent, tests vides — sont **levées et couvertes par des tests**. Le service IA ajouté est **sécurisé par conception** (refus plutôt qu'invention) et **testé**, mais sa valeur clinique reste **non démontrée**.
 
-Les statuts `BROKEN`/`MISSING` et les risques ci-dessus sont maintenus tels quels dans la matrice de traçabilité : **aucun embellissement, aucune validation fictive**. Ce rapport constitue le point d'entrée pour une décision de démonstration (favorable) ou de production (nécessite les 9 actions correctives listées).
+Les statuts `PARTIAL`/`MISSING` et les risques ci-dessus sont maintenus tels quels dans la matrice de traçabilité : **aucun embellissement, aucune validation fictive**. La phase 9 a transformé les trois `BROKEN` historiques en `DONE` (R-01, R-12) ou `PARTIAL` (M-11) à partir de preuves réelles (containers, MySQL, MongoDB, navigateur, tests). Ce rapport constitue le point d'entrée pour une décision de démonstration (favorable) ou de production (nécessite les actions correctives listées).
 
 ### Documents livrés
 
@@ -174,6 +200,6 @@ Les statuts `BROKEN`/`MISSING` et les risques ci-dessus sont maintenus tels quel
 - `docs/DEPLOYMENT_GUIDE.md`
 - `docs/audit/REQUIREMENTS_TRACEABILITY.md` (mis à jour)
 - `docs/architecture/API_CONTRACTS.md` (mis à jour)
-- `docs/implementation/IMPLEMENTATION_ROADMAP.md`, `PHASE_1_REPORT.md`, `PHASE_2_REPORT.md`
+- `docs/implementation/IMPLEMENTATION_ROADMAP.md`, `PHASE_1_REPORT.md`, `PHASE_2_REPORT.md`, `PHASE_9_REPORT.md`
 - `.github/workflows/ci.yml`
 - `ai-service/` (service autonome complet, README inclus)

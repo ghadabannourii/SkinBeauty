@@ -53,7 +53,9 @@ export interface AlerteConflit {
  * profil-ms renvoie `dateCreation` ; garder `dateAlerte` en repli évite de
  * casser les anciennes réponses/documents qui utilisaient cet alias.
  */
-export function formatAlerteDate(alerte: Pick<AlerteConflit, "dateCreation" | "dateAlerte">): string {
+export function formatAlerteDate(
+  alerte: Pick<AlerteConflit, "dateCreation" | "dateAlerte">,
+): string {
   const raw = [alerte.dateCreation, alerte.dateAlerte].find(
     (value) => typeof value === "string" && value.trim() !== "",
   );
@@ -87,6 +89,26 @@ export interface Routine {
   conflicts: Conflict[];
   generatedAt?: string;
   lastUpdatedAt?: string;
+}
+
+/** Suivi journalier persisté par routine-ms (collection routine_daily_progress). */
+export interface RoutineProgressEntry {
+  id?: string;
+  userId: number;
+  routineId: string;
+  date: string;
+  period: "AM" | "PM";
+  completedStepOrders: number[];
+  totalSteps: number;
+  completed: boolean;
+}
+
+export interface UpsertRoutineProgress {
+  date: string;
+  period: "AM" | "PM";
+  routineId: string;
+  completedStepOrders: number[];
+  totalSteps: number;
 }
 
 // ─── Helper fetch avec gestion d'erreur + injection JWT ──────────────────────
@@ -282,6 +304,19 @@ export const routineApi = {
   delete: (userId: number) =>
     apiFetch<{ message: string }>(`${ROUTINE_BASE}/routines/user/${userId}`, {
       method: "DELETE",
+    }),
+
+  /** Lit le suivi du jour pour une période ; les cases reviennent du backend. */
+  getProgress: (userId: number, date: string, period: "AM" | "PM") =>
+    apiFetch<RoutineProgressEntry[]>(
+      `${ROUTINE_BASE}/routines/user/${userId}/progress?date=${encodeURIComponent(date)}&period=${period}`,
+    ),
+
+  /** Persiste les étapes accomplies ; le backend recalcule `completed`. */
+  upsertProgress: (userId: number, payload: UpsertRoutineProgress) =>
+    apiFetch<RoutineProgressEntry>(`${ROUTINE_BASE}/routines/user/${userId}/progress`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   health: () => apiFetch<{ status: string; service: string }>(`${ROUTINE_BASE}/health`),

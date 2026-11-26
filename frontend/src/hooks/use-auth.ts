@@ -14,6 +14,14 @@ import { getUserRoles, isAuthenticated, logout as keycloakLogout } from "@/lib/k
 import { meApi } from "@/lib/api";
 import type { Utilisateur } from "@/lib/api";
 
+/**
+ * Émis après une liaison JIT réussie. Plusieurs composants utilisent `useAuth`
+ * (RequireAuth, Dashboard, ...) avec un état local indépendant : sans cet
+ * événement, le tableau de bord resterait affiché avec un profil vide alors
+ * que POST /me/profile a bien créé le profil.
+ */
+export const PROFILE_LINKED_EVENT = "skinbeauty:profile-linked";
+
 export interface AuthState {
   isLoggedIn: boolean;
   isAdmin: boolean;
@@ -77,12 +85,14 @@ export function useAuth(): AuthState {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    void refresh().then(() => {
-      if (cancelled) return;
-    });
+    void refresh();
+    if (typeof window === "undefined") return;
+    const onProfileLinked = () => {
+      void refresh();
+    };
+    window.addEventListener(PROFILE_LINKED_EVENT, onProfileLinked);
     return () => {
-      cancelled = true;
+      window.removeEventListener(PROFILE_LINKED_EVENT, onProfileLinked);
     };
   }, [refresh]);
 
@@ -93,6 +103,9 @@ export function useAuth(): AuthState {
       currentUser: profile,
       needsOnboarding: false,
     }));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(PROFILE_LINKED_EVENT));
+    }
   }, []);
 
   const logout = useCallback(async () => {

@@ -16,7 +16,13 @@ import { AppShell } from "@/components/skin-beauty/AppShell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { utilisateurApi, routineApi } from "@/lib/api";
 import type { RoutineStep, Conflict } from "@/lib/api";
-import { isRoutineComplete, toggleStepDone, type RoutineProgress } from "@/lib/routine-progress";
+import {
+  isRoutineComplete,
+  ordersToDisplayProgress,
+  todayIso,
+  toggleStepOrder,
+} from "@/lib/routine-progress";
+import { reorderSteps } from "@/lib/routine-order";
 import { useAuth } from "@/hooks/use-auth";
 import {
   Dialog,
@@ -45,7 +51,11 @@ export const Route = createFileRoute("/routine")({
 function Routine() {
   const [time, setTime] = useState<"AM" | "PM">("AM");
   const [open, setOpen] = useState<number | null>(0);
-  const [done, setDone] = useState<RoutineProgress>({});
+  /** Ordres métier persisted by routine-ms, jamais des positions de tableau. */
+  const [completedOrders, setCompletedOrders] = useState<number[]>([]);
+  /** Ordre affiché après drag-and-drop, synchronisé depuis la query backend. */
+  const [displaySteps, setDisplaySteps] = useState<RoutineStep[]>([]);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [celebrating, setCelebrating] = useState(false);
   // Aucun utilisateur implicite : l'identité doit être résolue depuis Keycloak.
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
@@ -85,6 +95,12 @@ function Routine() {
     retry: 1,
   });
 
+  const routineId = routine?._id ?? routine?.id;
+  const requireRoutineId = (): string => {
+    if (!routineId) throw new Error("Routine indisponible — générez d'abord une analyse");
+    return routineId;
+  };
+
   const regenererMutation = useMutation({
     mutationFn: () => utilisateurApi.regenererRoutine(requireUserId()),
     onSuccess: (data) => {
@@ -98,15 +114,49 @@ function Routine() {
 
   // Mutation: mettre à jour les étapes (PUT /routines/user/:id/steps)
   const updateStepsMutation = useMutation({
-    mutationFn: ({ period, steps }: { period: "AM" | "PM"; steps: RoutineStep[] }) =>
-      routineApi.updateSteps(requireUserId(), period, steps),
+    mutationFn: ({
+      period,
+      steps,
+    }: {
+      period: "AM" | "PM";
+      steps: RoutineStep[];
+      previous: RoutineStep[];
+    }) => routineApi.updateSteps(requireUserId(), period, steps),
     onSuccess: (data) => {
       queryClient.setQueryData(["routine", selectedUserId], data);
       toast.success("Étapes mises à jour ✨");
       setEditDialogOpen(false);
     },
-    onError: (err: Error) => {
+    onError: (err: Error, variables) => {
+      setDisplaySteps(variables.previous);
       toast.error(`Erreur : ${err.message}`);
+    },
+  });
+
+  // Les cases reviennent du backend : elles survivent au rechargement.
+  const progressQuery = useQuery({
+    queryKey: ["routine-progress", selectedUserId, time, todayIso()],
+    queryFn: () => routineApi.getProgress(requireUserId(), todayIso(), time),
+    enabled: selectedUserId !== null && routineId !== undefined,
+    retry: 1,
+  });
+
+  const progressMutation = useMutation({
+    mutationFn: ({ orders }: { orders: number[]; previous: number[] }) =>
+      routineApi.upsertProgress(requireUserId(), {
+        date: todayIso(),
+        period: time,
+        routineId: requireRoutineId(),
+        completedStepOrders: orders,
+        totalSteps: displaySteps.length,
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["routine-progress", selectedUserId, time, todayIso()], [data]);
+      setCompletedOrders(data.completedStepOrders);
+    },
+    onError: (err: Error, variables) => {
+      setCompletedOrders(variables.previous);
+      toast.error(`Progression non enregistrée : ${err.message}`);
     },
   });
 
@@ -122,16 +172,38 @@ function Routine() {
     },
   });
 
-  const steps: RoutineStep[] = routine ? (time === "AM" ? routine.amSteps : routine.pmSteps) : [];
+  useEffect(() => {
+    setDisplaySteps(routine ? (time === "AM" ? routine.amSteps : routine.pmSteps) : []);
+    setDraggedIndex(null);
+  }, [routine, time]);
 
+  useEffect(() => {
+    const entry = progressQuery.data?.find(
+      (item) => item.period === time && item.date === todayIso() && item.routineId === routineId,
+    );
+    setCompletedOrders(entry?.completedStepOrders ?? []);
+  }, [progressQuery.data, time, routineId]);
+
+  const steps: RoutineStep[] = displaySteps;
   const conflicts: Conflict[] = routine?.conflicts ?? [];
+  const allDone = isRoutineComplete(ordersToDisplayProgress(completedOrders), steps.length);
 
-  const allDone = isRoutineComplete(done, steps.length);
+  const toggleDone = (step: RoutineStep) => {
+    const previous = completedOrders;
+    const orders = toggleStepOrder(previous, step.order);
+    setCompletedOrders(orders);
+    progressMutation.mutate({ orders, previous });
+  };
 
-  const toggleDone = (idx: number) => {
-    // Setter fonctionnel : plusieurs clics rapides ne doivent pas écraser
-    // l'état du clic précédent avec un `done` périmé du closure.
-    setDone((prev) => toggleStepDone(prev, idx));
+  const handleDrop = (toIndex: number) => {
+    if (draggedIndex === null) return;
+    const previous = displaySteps;
+    const reordered = reorderSteps(previous, draggedIndex, toIndex);
+    setDisplaySteps(reordered);
+    setDraggedIndex(null);
+    if (JSON.stringify(reordered) !== JSON.stringify(previous)) {
+      updateStepsMutation.mutate({ period: time, steps: reordered, previous });
+    }
   };
 
   // Célébrer uniquement au passage à « tout fait », pas à chaque rendu.
@@ -171,7 +243,7 @@ function Routine() {
     if (!editedStep || editingStepIndex === null) return;
     const newSteps = [...steps];
     newSteps[editingStepIndex] = editedStep;
-    updateStepsMutation.mutate({ period: time, steps: newSteps });
+    updateStepsMutation.mutate({ period: time, steps: newSteps, previous: steps });
   };
 
   return (
@@ -195,7 +267,6 @@ function Routine() {
                 key={t}
                 onClick={() => {
                   setTime(t);
-                  setDone({});
                   setOpen(0);
                 }}
                 className={`relative px-6 py-2 rounded-full text-xs font-medium tracking-wider transition-colors ${
@@ -344,19 +415,39 @@ function Routine() {
 
       {/* Étapes de la routine */}
       {steps.length > 0 && (
+        <p className="text-xs text-muted-foreground mb-3">
+          Faites glisser les cartes pour changer l'ordre d'application : la nouvelle séquence est
+          enregistrée dans routine-ms.
+        </p>
+      )}
+      {steps.length > 0 && (
         <div className="space-y-4">
           {steps.map((step, i) => {
             const isOpen = open === i;
-            const isDone = !!done[i];
+            const isDone = completedOrders.includes(step.order);
             const emoji = categoryEmoji[step.category] ?? "🌿";
             const color = categoryColor[step.category] ?? "bg-accent/40";
             return (
               <motion.div
-                key={i}
+                key={`${time}-${step.order}-${step.productName}`}
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.08 }}
-                className={`rounded-[28px] glass shadow-soft overflow-hidden hover:shadow-glow transition-all ${isDone ? "opacity-70" : ""}`}
+                draggable
+                onDragStartCapture={(event) => {
+                  setDraggedIndex(i);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", String(i));
+                }}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  handleDrop(i);
+                }}
+                onDragEndCapture={() => setDraggedIndex(null)}
+                className={`rounded-[28px] glass shadow-soft overflow-hidden hover:shadow-glow transition-all cursor-grab active:cursor-grabbing ${
+                  isDone ? "opacity-70" : ""
+                } ${draggedIndex === i ? "ring-2 ring-primary/40" : ""}`}
               >
                 <button
                   onClick={() => setOpen(isOpen ? null : i)}
@@ -392,7 +483,7 @@ function Routine() {
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        toggleDone(i);
+                        toggleDone(step);
                       }}
                       className={`size-10 rounded-full flex items-center justify-center transition-all ${
                         isDone
