@@ -57,6 +57,16 @@ Le parcours navigateur a échoué avec `401` sur `/realms/SkinBeautyRealm/protoc
 
 La reconnexion navigateur réussit ensuite : `/dashboard` affiche `Bonjour, PKCE Test` et `pkce.test@skinbeauty.tn`. Ce flux reste explicitement une **démonstration locale** (`VITE_ENABLE_ROPC_LOGIN=true`) ; la production continue d'utiliser PKCE.
 
+### 2.3 CI — lockfile npm 10 et dependency review
+
+| Fichier | Changement |
+|---|---|
+| `frontend/package-lock.json` | `npm ci` échouait avec npm 10.8.2 : `Missing: lru-cache@11.5.3 from lock file`. Lockfile généré par npm 11 ; régénéré avec `npx npm@10.8.2 install --package-lock-only --ignore-scripts` (12 lignes ajoutées, **aucune suppression**, aucun lockfile supprimé). |
+| `.github/workflows/ci.yml` | Étape `actions/dependency-review-action@v4` retirée : elle échoue avec « Dependency review is not supported on this repository » tant que le Dependency graph / GitHub Advanced Security n'est pas activé. Les audits `npm audit --audit-level=high` et `pip-audit --strict` restent exécutés et bloquants ; aucun `continue-on-error` n'est ajouté. |
+| `.github/workflows/ci-cd.yml` | Job frontend aligné sur Node 24 (TanStack Start exige `>=22.12.0`) au lieu de Node 20. Le job `routine-ms` reste en Node 20, compatible. |
+
+Vérification : `npx npm@10.8.2 ci --dry-run` et `npm ci --dry-run` (npm 11.8.0) passent tous deux ; les deux workflows sont parseables par `yaml.safe_load`.
+
 ---
 
 ## 3. Preuves live — API réelle via Gateway
@@ -123,6 +133,9 @@ Le message « Aucune donnée de santé n'est stockée ni journalisée » est bie
 | `mvn -q test` (`profil-ms`) | ✅ exit 0 | **38** |
 | `mvn -q test` (`gateway`) | ✅ exit 0 | **6** |
 | `npm audit --audit-level=high` (`frontend`) | ✅ 0 vulnérabilité | — |
+| `npx npm@10.8.2 ci --dry-run` (`frontend`) | ✅ exit 0 | — |
+| `npm ci --dry-run` (npm 11.8.0, `frontend`) | ✅ exit 0 | — |
+| `yaml.safe_load` (`.github/workflows/*.yml`) | ✅ 2 fichiers valides | — |
 | `git diff --check` | ✅ exit 0 | — |
 
 **Total : 312 tests automatisés, 0 échec** (164 Pytest + 51 Vitest + 53 Jest + 38 + 6 JUnit). `eureka-server` et `config-server` n'ont pas été relancés ; leurs derniers résultats verts restent ceux des phases antérieures et ne sont pas inclus dans ce total.
@@ -156,4 +169,4 @@ Le message « Aucune donnée de santé n'est stockée ni journalisée » est bie
 
 ## 8. Contrôle de non-régression
 
-Aucune commande destructive Git, aucun lockfile supprimé, aucun amend/rebase/force push, aucune édition manuelle de `frontend/src/routeTree.gen.ts`. Seuls trois fichiers frontend source/test ont été modifiés pour le défaut ROPC, plus la documentation. Les images patient restent hors dépôt. La matrice des exigences reste à **14 DONE / 24 PARTIAL / 0 BROKEN / 8 MISSING / 0 PROPOSED** : cette phase valide le comportement réel sans changer le statut de `R-14`.
+Aucune commande destructive Git, aucun lockfile supprimé, aucun amend/rebase/force push, aucune édition manuelle de `frontend/src/routeTree.gen.ts`. Les modifications portent sur trois fichiers frontend source/test (défaut ROPC), le lockfile frontend (sync npm 10), deux workflows GitHub Actions et la documentation. Les images patient restent hors dépôt. La matrice des exigences reste à **14 DONE / 24 PARTIAL / 0 BROKEN / 8 MISSING / 0 PROPOSED** : cette phase valide le comportement réel sans changer le statut de `R-14`.

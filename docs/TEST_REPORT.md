@@ -195,6 +195,8 @@ Ces absences sont des **risques résiduels explicites**, pas des réussites dég
 | Frontend | `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` | ✅ 51/51 (10 fichiers), tsc 0 erreur, lint 0 erreur / 6 avertissements préexistants, build OK | **51** |
 | `ai-service` | `python -m pytest -q` | ✅ 164 passed | **164** |
 | Sécurité dépendances | `npm audit --audit-level=high` (frontend) | ✅ 0 vulnérabilité | — |
+| CI lockfile | `npx npm@10.8.2 ci --dry-run` et `npm ci --dry-run` (frontend) | ✅ exit 0 avec npm 10 et npm 11 | — |
+| CI workflows | `yaml.safe_load` sur `.github/workflows/*.yml` | ✅ 2 fichiers valides | — |
 | **TOTAL exécuté en phase 12** | — | **0 échec** | **312** |
 
 Les 2 tests Vitest supplémentaires sont dans `pkce.test.ts` (`normalizeRopcUsername`) et corrigent la troncature de l'email en mode ROPC démonstration. Détail des preuves live (images Wikimedia, probe Gateway, navigateur, logs, SQLite) : `docs/implementation/PHASE_12_REPORT.md`.

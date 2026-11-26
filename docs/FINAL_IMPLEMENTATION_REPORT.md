@@ -100,7 +100,8 @@ Rapport : `docs/AI_EVALUATION_REPORT.md`.
 
 - Trois images dermatologiques réelles sous licence (Wikimedia Commons, manifeste hors dépôt) envoyées via le Gateway avec JWT Keycloak, en `fr`/`en`/`ar`, une et trois images à la fois. Réponses conformes : `QUALITY_ONLY`, `detectedFeatures=[]`, `confidence=null`, `modelVersion=none`, question non échoée et `NOT_INTERPRETED`.
 - Chemins négatifs vérifiés : `401` sans token, `403` sans consentement, `415` format invalide, `422` image > 5 Mo ou question > 500 caractères, `400` au-delà de 5 images. Journaux sans question/image/PII ; SQLite sans conversation ni message issu de la vision.
-- Deux défauts corrigés : image Docker AI obsolète reconstruite (`--build`), et email tronqué avant `@` dans le formulaire ROPC local (`normalizeRopcUsername` + 2 tests Vitest). Parcours navigateur `/chat` validé avec aperçu, consentement et rendu sûr.
+- Deux défauts applicatifs corrigés : image Docker AI obsolète reconstruite (`--build`), et email tronqué avant `@` dans le formulaire ROPC local (`normalizeRopcUsername` + 2 tests Vitest). Parcours navigateur `/chat` validé avec aperçu, consentement et rendu sûr.
+- Deux défauts CI corrigés : lockfile frontend resynchronisé pour npm 10 (`lru-cache@11.5.3`) et action `dependency-review` retirée faute de Dependency graph/Advanced Security sur le dépôt ; le job frontend de `ci-cd.yml` passe en Node 24. Aucun `continue-on-error` ajouté.
 - **312 tests exécutés**, 0 échec. Détails et risques : `docs/implementation/PHASE_12_REPORT.md`. `R-14` reste **PARTIAL** (Ollama/RAG ≥ 50 non validés).
 
 ---
