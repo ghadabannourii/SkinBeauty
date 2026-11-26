@@ -1,0 +1,193 @@
+{
+  "uid": "skinbeauty-services-runtime",
+  "title": "SkinBeauty — Services JVM / NestJS / FastAPI",
+  "description": "État des sources de métriques. Seules les cibles réellement scraped par backend/monitoring/prometheus.yml produisent des séries ; NestJS et FastAPI sont documentés en panels texte.",
+  "tags": ["skinbeauty", "services", "jvm"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "graphTooltip": 0,
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "hide": 0,
+        "current": {}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Source des métriques (à lire avant d'interpréter les graphes)",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Source :** métriques Prometheus collectées par `backend/monitoring/prometheus.yml` sur `/actuator/prometheus`.\n\n- `gateway:9999` et `profil-ms:8081` exposent `prometheus` (`management.endpoints.web.exposure.include` inclut `prometheus`) : séries JVM disponibles.\n- `eureka-server:8761` et `config-server:8888` sont déclarés comme cibles mais n'exposent que `health,info` : `up=0` y est attendu, ce n'est pas une régression applicative.\n- `routine-ms` (NestJS) n'expose **aucun** endpoint `/metrics` dans le code et n'a **aucune** cible de scrape : aucun graphe n'est inventé ici.\n- `ai-service` (FastAPI) expose `GET /api/v1/ai/metrics` mais n'est pas scrapé par `prometheus.yml` : voir le dashboard « IA ».\n\nMétriques JVM ci-dessous : noms fournis par Micrometer/Spring Boot (`up`, `jvm_memory_used_bytes`, `jvm_threads_live_threads`, `http_server_requests_seconds_count`)."
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Disponibilité des cibles JVM scraped (up)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 1,
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "pointSize": 5,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"skinbeauty-gateway\"}",
+          "legendFormat": "gateway",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+        },
+        {
+          "refId": "B",
+          "expr": "up{job=\"skinbeauty-profil-ms\"}",
+          "legendFormat": "profil-ms",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Mémoire JVM heap utilisée (octets)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "pointSize": 5,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "jvm_memory_used_bytes{job=\"skinbeauty-gateway\",area=\"heap\"}",
+          "legendFormat": "gateway {{id}}",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+        },
+        {
+          "refId": "B",
+          "expr": "jvm_memory_used_bytes{job=\"skinbeauty-profil-ms\",area=\"heap\"}",
+          "legendFormat": "profil-ms {{id}}",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Threads JVM vivants",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "pointSize": 5,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "jvm_threads_live_threads{job=~\"skinbeauty-gateway|skinbeauty-profil-ms\"}",
+          "legendFormat": "{{job}}",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Requêtes HTTP cumulées (compteur Micrometer)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "pointSize": 5,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, method, status) (http_server_requests_seconds_count{job=~\"skinbeauty-gateway|skinbeauty-profil-ms\"})",
+          "legendFormat": "{{job}} {{method}} {{status}}",
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "text",
+      "title": "NestJS / FastAPI — sources disponibles, pas de série Prometheus",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 23 },
+      "options": {
+        "mode": "markdown",
+        "content": "**NestJS `routine-ms` :** aucune instrumentation Prometheus dans `backend/routine-ms/src`, aucune cible dans `prometheus.yml`. Source disponible : `GET http://localhost:3001/health` (réponse constante) et logs stdout ; ne pas en déduire une disponibilité des dépendances.\n\n**FastAPI `ai-service` :** source `GET http://localhost:8000/api/v1/ai/metrics` (compteurs en mémoire, sans PII) et `GET /api/v1/ai/ready` (sonde stricte, 503 si dépendance manquante). Aucun job de scrape n'existe encore : les compteurs AI ne peuvent donc pas être affichés comme courbes Prometheus. Détail dans le dashboard « IA »."
+      }
+    }
+  ]
+}

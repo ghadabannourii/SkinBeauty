@@ -156,15 +156,17 @@ done
 
 ## 7. Extension IA (FastAPI / Ollama / ChromaDB)
 
-Le service `ai-service/` est autonome et désormais **raccordé au `docker-compose.yml` via un profil optionnel** — la pile historique à 12 services reste inchangée par défaut.
+> **État courant (novembre 2026)** : la pile par défaut compte désormais **15 services** (Redis, MinIO et le BFF s'ajoutent aux 12 historiques) et **17 avec `--profile ai`**. Les secrets sont lus depuis `.env` via `--env-file` ; les commandes ci-dessous sont mises à jour en conséquence. Le paragraphe « Vérifications effectuées » plus bas reste un jalon historique de la phase 10.
+
+Le service `ai-service/` est autonome et raccordé au `docker-compose.yml` via un profil optionnel.
 
 ```bash
-# Valider (aucun changement sur le défaut : 12 services)
-docker compose -f docker-compose.yml config --quiet
-docker compose -f docker-compose.yml --profile ai config --services   # 14 services
+# Valider (15 services par défaut, 17 avec le profil ai)
+docker compose --env-file .env.example -f docker-compose.yml config --quiet
+docker compose --env-file .env.example -f docker-compose.yml --profile ai config --services   # 17 services
 
 # Démarrer l'assistant (Ollama + FastAPI)
-docker compose -f docker-compose.yml --profile ai up --build
+docker compose --env-file .env -f docker-compose.yml --profile ai up --build
 ```
 
 Le profil `ai` ajoute deux conteneurs : `ollama` (port hôte **11434**, volume `ollama_data`) et `ai-service` (port hôte **8000**, volumes `ai_data` pour les conversations et `chroma_data` réservé au RAG, healthcheck sur `/api/v1/ai/health`). **Écart documenté** : le cahier prévoyait 3 services ; `chromadb` reste une dépendance optionnelle non installée, donc le vector store est en mémoire (`CHROMA_ENABLED=false`). Le volume `chroma_data` ne devient utile qu'après ajout réel de `chromadb` et recalibrage RAG.
@@ -177,9 +179,9 @@ Variables injectées par le profil : `OLLAMA_BASE_URL=http://ollama:11434`, `CHR
 
 ## 8. Mise en production — checklist de durcissement
 
-- [ ] Remplacer ROPC par **Authorization Code + PKCE** derrière un **BFF** avec cookies `HttpOnly; Secure; SameSite=Strict` (SEC-01).
-- [ ] Externaliser tous les secrets (Vault/SOPS/Secret Manager) et les retirer du compose (SEC-02).
-- [ ] Faire passer **tout** le trafic frontend par la Gateway et supprimer les proxies directs de `vite.config.ts` (SEC-04).
+- [x] Authorization Code + PKCE en place ; BFF livré avec cookie `HttpOnly; SameSite=Strict` (`Secure` en production), à activer par `VITE_BFF_URL=/bff`. Reste à valider avec un realm Keycloak réel et à migrer le store vers Redis (SEC-01).
+- [x] Secrets externalisés vers `.env` (gitignoré, valeurs fictives dans `.env.example`) ; fournir les valeurs réelles depuis Vault/SOPS/Secret Manager avant production (SEC-02).
+- [x] Tout le trafic applicatif passe par la Gateway en développement (`/realms` et `/bff` restent des exceptions documentées) (SEC-04).
 - [ ] Activer TLS de bout en bout et HSTS.
 - [ ] Chiffrer les volumes `mysql_data` / `mongo_data` et les images uploadées (SEC-03).
 - [ ] Fournir un script de migration `keycloakSubject` (Flyway/Liquibase) avant la mise à jour du schéma JPA.

@@ -1,6 +1,6 @@
 # Architecture — état réel du dépôt
 
-> Cartographie du code et de `docker-compose.yml` (14 services : 12 par défaut + 2 sous le profil `ai`).
+> Cartographie du code et de `docker-compose.yml` (15 services par défaut : 12 historiques + Redis, MinIO et le BFF ; 17 avec `--profile ai`, qui ajoute Ollama et `ai-service`).
 > Cible et arbitrages : [`architecture/TARGET_ARCHITECTURE.md`](architecture/TARGET_ARCHITECTURE.md). Inventaire : [`PROJECT_INVENTORY.md`](PROJECT_INVENTORY.md). Contrats HTTP : [`architecture/API_CONTRACTS.md`](architecture/API_CONTRACTS.md). Aucun secret n'est reproduit ici.
 
 ## 1. Services (`docker-compose.yml`)

@@ -20,25 +20,32 @@
 | Readiness IA | `/api/v1/ai/ready` renvoie 503 dès qu'Ollama est indisponible ; `/health` reste informatif. `test_readiness.py` (2). |
 | Secrets / logs | aucun secret dans le dépôt ; `BILLING_WEBHOOK_SECRET` fourni par l'environnement ; Docker publish conditionné aux secrets GitHub ; middleware AI sans corps/PII ; audit log avec empreinte du `sub`. |
 | Dépendances | `npm audit` ×2 et `pip-audit` bloquants dans `.github/workflows/ci.yml` ; aucun `continue-on-error` fonctionnel. |
-| CI structurelle | `docker compose config --quiet` et `--profile ai config --quiet` validés localement et ajoutés au job Docker ; JDK 17 aligné sur les POM et images Temurin ; commentaire du job Docker corrigé (3 images applicatives buildées, pas « toutes »). |
+| CI structurelle | `docker compose --env-file .env.example ... config --quiet` (profil par défaut et AI) validés localement et ajoutés au job Docker ; JDK 17 aligné sur les POM et images Temurin ; jobs BFF et Playwright ajoutés ; aucun `continue-on-error`. |
+| Session BFF (optionnelle) | `backend/bff-service` : cookie opaque `HttpOnly; SameSite=Strict` (`Secure` en production), refresh silencieux Keycloak avant expiration, proxy `GET /api/**` avec JWT injecté côté serveur, 401 sans session ; 10 tests Jest verts. Activé par `VITE_BFF_URL=/bff`. |
+| Stripe (optionnel) | Checkout côté serveur (`POST /api/v1/billing/checkout/stripe`), webhook vérifié par HMAC Stripe en temps constant, idempotence par identifiant d'événement, montant contrôlé, `503 PROVIDER_NOT_CONFIGURED` sans clé ; 7 tests `StripeBillingTests` verts avec `HttpClient` mocké. |
+| Secrets externalisés | `.env.example` ne contient que des valeurs fictives, `.env` est gitignoré, la compose exige les secrets obligatoires via `${VAR:?...}` ; validation Compose exécutée avec le modèle. Aucun secret réel dans le dépôt. |
+| Stockage d'images signé (optionnel) | `storage_service.py` génère des URLs HMAC valables 1 h et refuse les entrées invalides ; 7 tests verts avec secret factice. Désactivé par défaut. |
+| Observabilité | 3 dashboards Grafana provisionnés (`services-runtime`, `rabbitmq`, `ai-service`) et validés comme JSON ; scrape et alertes live restent à valider. |
 
 ## 2. Risques ouverts
 
 | Risque | État | Localisation | Action restante |
 |---|---|---|---|
-| Identifiants de démonstration versionnés (MySQL/RabbitMQ/realm) | `MISSING` | `docker-compose.yml`, `application.properties`, realm Keycloak | injecter des secrets via environnement/vault, désactiver les comptes démo avant toute exposition |
-| Ports hôte largement ouverts | `MISSING` | `docker-compose.yml` | limiter la liaison à `127.0.0.1` et n'exposer que la Gateway |
+| Identifiants de démonstration versionnés (MySQL/RabbitMQ/realm) | `PARTIALLY_IMPLEMENTED` | `.env.example`, `docker-compose.yml`, realm Keycloak | valeurs réelles à injecter depuis un vault ; seules des valeurs fictives restent versionnées |
+| Ports hôte largement ouverts | `PARTIALLY_IMPLEMENTED` | `docker-compose.yml` | limiter la liaison à `127.0.0.1` et n'exposer que la Gateway |
 | Absence de TLS/HSTS | `MISSING` | Gateway + reverse-proxy | certificat + redirection HTTPS + en-têtes HSTS |
-| Rate limiting non distribué | `PARTIALLY_IMPLEMENTED` | `ai-service/app/core/rate_limit.py` | état en mémoire par processus : passer à un store partagé (Redis) avant multi-instances |
+| Rate limiting non distribué | `PARTIALLY_IMPLEMENTED` | `ai-service/app/core/rate_limit.py` | Redis optionnel (`AI_REDIS_URL`) prouvé avec un client factice ; activer le service Redis réel avant multi-instances |
 | Quotas IA non différenciés par plan | `PARTIALLY_IMPLEMENTED` | `AI_RATE_LIMIT_*`, `BillingService` | lier les quotas à l'entitlement serveur (Standard vs Premium) |
 | Détection injection regex seule | `PARTIALLY_IMPLEMENTED` | `safety_service.py` | modération/règles versionnées complémentaires |
-| Tokens en mémoire (F5 = déconnexion) | `PARTIALLY_IMPLEMENTED` | `use-auth.ts`, `keycloak.ts` | session restore silencieuse ou BFF/cookies HttpOnly |
+| Tokens en mémoire (F5 = déconnexion) | `PARTIALLY_IMPLEMENTED` | `use-auth.ts`, `keycloak.ts`, `backend/bff-service` | BFF livré derrière `VITE_BFF_URL` ; PKCE reste dans le navigateur et le store BFF est en mémoire |
 | ROPC legacy activable | `NEEDS_VALIDATION` | `VITE_ENABLE_ROPC_LOGIN` | désactiver en production, documenter |
 | Proxy Vite contournant la Gateway | `NEEDS_VALIDATION` | `vite.config.ts` | réserver au développement, documenter |
 | Health `DEGRADED` = 200 sur `/health` | `PARTIALLY_IMPLEMENTED` | `router.py::health(strict=false)` | utiliser `/ready` dans l'orchestrateur ; `strict=true` en production |
-| Stockage images privé absent | `MISSING` | pas de bucket/URL signée | volume chiffré ou objet storage + URLs signées |
-| Fournisseur de paiement réel | `NEEDS_VALIDATION` | sandbox HMAC uniquement | configurer un provider externe et valider ses événements réels |
-| Google OAuth / reset / vérification email | `MISSING` | Keycloak IdP + SMTP non configurés | fournir configuration et valider les parcours |
+| Stockage images privé absent | `PARTIALLY_IMPLEMENTED` | `ai-service/app/services/storage_service.py` | URLs signées testées ; bucket MinIO et chiffrement à provisionner |
+| Fournisseur de paiement réel | `NEEDS_VALIDATION` | sandbox HMAC + adaptateur Stripe mocké | fournir les clés TEST et valider un webhook live |
+| Google OAuth / reset / vérification email | `PARTIALLY_IMPLEMENTED` | bouton et lien frontend, Keycloak IdP + SMTP non configurés | fournir IdP/SMTP et valider les parcours ; vérification email toujours absente |
+| Chiffrement au repos (LUKS/objet) | `NEEDS_VALIDATION` | infrastructure hors dépôt | provisionner des volumes chiffrés et le prouver en environnement cible |
+| Store BFF non distribué | `PARTIALLY_IMPLEMENTED` | `backend/bff-service/src/auth/session-store.ts` | migrer la `Map` vers Redis avant toute exécution multi-instances |
 | `<html lang="en">` et navigation mobile absents | `PARTIALLY_IMPLEMENTED` | `__root.tsx`, `Navbar.tsx` | i18n et menu mobile |
 | Exécution GitHub Actions non vérifiée localement | `NEEDS_VALIDATION` | `.github/workflows/*.yml` | examiner un run live après le prochain push |
 
@@ -49,12 +56,13 @@
 | A ne lit pas le profil de B | `NEEDS_VALIDATION` (ownership présent, test cross-user explicite à ajouter) |
 | A ne modifie pas la routine de B | `IMPLEMENTED` |
 | A ne lit pas les conversations de B | `IMPLEMENTED` |
-| A n'accède pas aux images de B | `NEEDS_VALIDATION` (pas de stockage d'image persistant) |
-| Standard ne peut pas utiliser Premium | `PARTIALLY_IMPLEMENTED` (entitlement serveur sandbox prouvé ; quotas AI non appliqués) |
+| A n'accède pas aux images de B | `PARTIALLY_IMPLEMENTED` (URLs signées 1 h testées ; stockage désactivé par défaut et bucket non validé) |
+| Standard ne peut pas utiliser Premium | `PARTIALLY_IMPLEMENTED` (entitlement serveur sandbox et Stripe mocké prouvés ; quotas AI non appliqués) |
 | Utilisateur devient admin via requête | `NEEDS_VALIDATION` (rôles issus du JWT signé, jamais du corps) |
 | Paiement non confirmé n'active pas Premium | `IMPLEMENTED` dans le sandbox (`checkout` = `PENDING`, webhook obligatoire) ; `NEEDS_VALIDATION` avec un provider réel |
-| Webhook invalide ne modifie pas l'abonnement | `IMPLEMENTED` (401, aucune écriture ; `BillingSecurityTests`) |
+| Webhook invalide ne modifie pas l'abonnement | `IMPLEMENTED` (401, aucune écriture ; `BillingSecurityTests` et `StripeBillingTests`) |
 | Webhook rejoué sans effet | `IMPLEMENTED` (`eventId` idempotent) |
+| Session conservée après F5 | `PARTIALLY_IMPLEMENTED` (BFF derrière `VITE_BFF_URL`, mocks Keycloak ; store mémoire) |
 | Anonyme sur endpoint privé | `PARTIALLY_IMPLEMENTED` |
 | Fichier dangereux téléversé | `IMPLEMENTED` côté IA, lecture bornée incluse |
 | Instruction RAG contournant le chatbot | `IMPLEMENTED` (regex, limites documentées dans `docs/AI_AUDIT.md`) |
@@ -63,9 +71,10 @@
 
 | Correctif | Preuve |
 |---|---|
-| Exchange RabbitMQ explicite côté producteurs Java | `mvn -B test` profil-ms : 51 tests, 0 échec, dont 2 tests de contrat |
-| Lecture upload bornée avant validation | `python -m pytest -q` : 179 tests, 0 échec, dont 4 tests de limites |
-| Sandbox de facturation signé/idempotent | `BillingSecurityTests` : 11 tests, 0 échec |
+| Exchange RabbitMQ explicite côté producteurs Java | `mvn -B test` profil-ms : 68 tests, 0 échec, dont 2 tests de contrat |
+| Lecture upload bornée avant validation | `python -m pytest -q` : 203 tests, 0 échec, dont 4 tests de limites |
+| Sandbox de facturation signé/idempotent | `BillingSecurityTests` (11) et `StripeBillingTests` (7), 0 échec |
+| Session BFF et proxy | `npm test` dans `backend/bff-service` : 10 tests, 0 échec |
 | `/ready` IA | `test_readiness.py` : 2 tests, 0 échec |
-| CI Compose AI + JDK 17 | `docker compose ... config --quiet` (profil par défaut et AI) exécutés avec succès |
-| Traçabilité courante | `docs/CDC_TRACEABILITY.md` régénérée depuis le code et les tests exécutés |
+| CI Compose AI + JDK 17 | `docker compose --env-file .env.example ... config --quiet` (15 services par défaut, 17 avec `--profile ai`) exécutés avec succès |
+| Traçabilité courante | `docs/CDC_TRACEABILITY.md` régénérée depuis le code et les 434 tests exécutés (détail : `docs/TEST_AUDIT.md`) |

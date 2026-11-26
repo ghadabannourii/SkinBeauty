@@ -1,0 +1,8 @@
+# ═══════════════════════════════════════════════════════════════════════
+# SkinBeauty — ignore à la racine du dépôt
+# ═══════════════════════════════════════════════════════════════════════
+
+# Secrets et configuration locale : jamais versionnés.
+.env
+.env.*
+!.env.example

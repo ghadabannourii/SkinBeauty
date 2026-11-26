@@ -1,0 +1,46 @@
+{
+  "uid": "skinbeauty-ai-service",
+  "title": "SkinBeauty — IA (FastAPI)",
+  "description": "Les compteurs AI existent réellement sur GET /api/v1/ai/metrics mais ne sont pas scrapés par Prometheus : panels texte uniquement, sans métrique inventée.",
+  "tags": ["skinbeauty", "ai", "fastapi"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "graphTooltip": 0,
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Source des compteurs AI (endpoint réel)",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Source :** `GET http://localhost:8000/api/v1/ai/metrics` (profil `--profile ai`), rendu par `ai-service/app/core/middleware.py` (`SafeMetrics.render()`).\n\nNoms **réellement exposés** (format Prometheus minimal, aucun `sub`, prompt ni image dans les labels) :\n\n| Métrique | Labels | Signification |\n|---|---|---|\n| `ai_requests_total` | `route`, `status` | requêtes HTTP par route/statut |\n| `ai_chat_total` | `status` | réponses chat par statut métier |\n| `ai_ollama_calls_total` | `outcome` | appels Ollama par résultat |\n| `ai_rag_refusals_total` | — | refus RAG |\n| `ai_tool_denied_total` | — | outils refusés |\n| `ai_vision_requests_total` | — | requêtes vision |\n\nCes compteurs sont **en mémoire** : ils repartent de zéro au redémarrage du conteneur."
+      }
+    },
+    {
+      "id": 2,
+      "type": "text",
+      "title": "Pourquoi il n'y a pas de courbe Prometheus ici",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 9 },
+      "options": {
+        "mode": "markdown",
+        "content": "`backend/monitoring/prometheus.yml` ne définit **aucun** job de scrape pour `ai-service:8000` (ni pour `/api/v1/ai/metrics`, ni pour un endpoint `/metrics` équivalent). Les séries ci-dessus ne sont donc pas présentes dans Prometheus : toute requête PromQL sur `ai_*` renverrait vide.\n\nÉtat à venir (non implémenté dans ce chantier) : ajouter un job de scrape puis uniquement des panels basés sur les noms ci-dessus. Ne pas confondre avec la sonde de **readiness** : `GET /api/v1/ai/ready` renvoie `503` dès qu'une dépendance requise manque, alors que `/api/v1/ai/health` reste informatif (`DEGRADED` → 200)."
+      }
+    },
+    {
+      "id": 3,
+      "type": "text",
+      "title": "Vérification manuelle",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "```bash\ndocker compose --env-file .env.example --profile ai exec ai-service \\\n  python -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ai/metrics', timeout=3).read().decode())\"\ncurl -i http://localhost:8000/api/v1/ai/ready\n```\n\nLe trafic navigateur passe par la Gateway (`/api/v1/ai/**`, route `order=0`) ; le port 8000 reste réservé au diagnostic interne."
+      }
+    }
+  ]
+}

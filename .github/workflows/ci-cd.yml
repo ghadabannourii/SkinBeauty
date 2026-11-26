@@ -24,6 +24,23 @@ env:
 jobs:
 
   # ────────────────────────────────────────────────────────────
+  # JOB 0 : Validation Compose (valeurs fictives du modèle .env.example)
+  # Aucun secret réel n'est nécessaire pour `config --quiet`.
+  # ────────────────────────────────────────────────────────────
+  validate-compose:
+    name: Validate Compose configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml
+        run: docker compose --env-file .env.example -f docker-compose.yml config --quiet
+
+      - name: Validate docker-compose.yml with AI profile
+        run: docker compose --env-file .env.example -f docker-compose.yml --profile ai config --quiet
+
+  # ────────────────────────────────────────────────────────────
   # JOB 1 : Build & Test — Microservices Java (Spring Boot)
   # ────────────────────────────────────────────────────────────
   build-java:
@@ -47,7 +64,7 @@ jobs:
 
       - name: Build ${{ matrix.service }} with Maven
         working-directory: backend/${{ matrix.service }}
-        run: mvn clean package -DskipTests -B
+        run: mvn clean package -B
 
       - name: Run tests ${{ matrix.service }}
         working-directory: backend/${{ matrix.service }}
@@ -119,7 +136,7 @@ jobs:
   docker-push:
     name: Docker Build & Push
     runs-on: ubuntu-latest
-    needs: [build-java, build-nestjs, build-frontend]
+    needs: [validate-compose, build-java, build-nestjs, build-frontend]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
 
     # `secrets` n'est pas utilisable directement dans un `if`. On les expose
@@ -192,6 +209,16 @@ jobs:
           context: ./backend/routine-ms
           push: true
           tags: ${{ env.DOCKER_IMAGE_PREFIX }}-routine-ms:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push bff
+        if: steps.docker_creds.outputs.available == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend/bff-service
+          push: true
+          tags: ${{ env.DOCKER_IMAGE_PREFIX }}-bff:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

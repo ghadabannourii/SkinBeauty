@@ -1,0 +1,46 @@
+{
+  "uid": "skinbeauty-rabbitmq",
+  "title": "SkinBeauty — RabbitMQ (sources et état)",
+  "description": "Aucun exporteur Prometheus RabbitMQ n'est configuré : ce dashboard documente explicitement les sources disponibles et n'invente aucune série rabbitmq_*.",
+  "tags": ["skinbeauty", "rabbitmq", "observabilite"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "graphTooltip": 0,
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Source réelle : CLI / Management UI, pas Prometheus",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "**État : aucune métrique RabbitMQ n'est collectée par Prometheus.**\n\n- Image : `rabbitmq:3-management`, interface http://localhost:15672 (identifiants fournis par `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` dans le `.env` racine).\n- Sonde Compose : `rabbitmq-diagnostics ping` (disponibilité du nœud uniquement).\n- Commandes de diagnostic : `docker compose exec rabbitmq rabbitmq-diagnostics ping` et `docker compose exec rabbitmq rabbitmqctl list_queues`.\n- `backend/monitoring/prometheus.yml` ne contient aucun job RabbitMQ ; le plugin `prometheus_metrics` et tout exporteur dédié ne sont **pas** activés. Il n'existe donc aucune série `rabbitmq_*` à graphiquer.\n\nCe dashboard reste volontairement en panels texte : aucun chiffre n'est simulé."
+      }
+    },
+    {
+      "id": 2,
+      "type": "text",
+      "title": "Ce qu'il faut faire pour obtenir des courbes (non implémenté)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "options": {
+        "mode": "markdown",
+        "content": "1. Activer le plugin Prometheus dans l'image RabbitMQ (`rabbitmq-plugins enable rabbitmq_prometheus`) **ou** déployer un exporteur dédié.\n2. Ajouter un `scrape_configs` ciblant RabbitMQ dans `backend/monitoring/prometheus.yml`.\n3. Ensuite seulement, créer des panels sur les métriques réellement exposées par la source retenue (files, messages, connexions, taux d'accusé de réception).\n\nTant que ces étapes ne sont pas réalisées, utiliser la Management UI et `rabbitmqctl` pour l'exploitation, puis rapprocher ces relevés des événements applicatifs (logs `profil-ms` / `routine-ms`)."
+      }
+    },
+    {
+      "id": 3,
+      "type": "text",
+      "title": "Pistes d'alertes à valider avec l'infra",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 16 },
+      "options": {
+        "mode": "markdown",
+        "content": "À documenter après mise en place d'un exporteur : croissance non consommée d'une file, absence de consumer, messages rejetés vers une DLQ, nœud `down` dans la sonde Compose. Aucune règle d'alerte n'est livrée dans ce dépôt."
+      }
+    }
+  ]
+}

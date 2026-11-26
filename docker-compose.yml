@@ -1,34 +1,45 @@
 version: "3.9"
 
 # ═══════════════════════════════════════════════════════════════════════
-# SkinBeauty — Docker Compose (11 services)
-# Architecture microservices : Spring Boot + NestJS + Monitoring
+# SkinBeauty — Docker Compose
+# Architecture microservices : Spring Boot + NestJS + FastAPI + Monitoring
 #
-# Démarrage : docker-compose up --build
-# ─────────────────────────────────────────
+# Aucun secret n'est versionné : toutes les valeurs sensibles sont lues
+# depuis le .env racine (copier .env.example puis renseigner vos propres
+# valeurs). Validation :
+#   docker compose --env-file .env.example -f docker-compose.yml config --quiet
+# Démarrage :
+#   docker compose --env-file .env.example -f docker-compose.yml up --build -d
+#
+# Pile par défaut : 15 services. Avec `--profile ai` : 17 services.
+# ─────────────────────────────────────────────
 # Dashboard Eureka    : http://localhost:8761
 # Config Server       : http://localhost:8888
 # profil-ms           : http://localhost:8081
 # routine-ms (Swagger): http://localhost:3001/api-docs
 # Gateway             : http://localhost:9999
-# Keycloak admin      : http://localhost:8099  (admin/admin)
-# RabbitMQ UI         : http://localhost:15672 (guest/guest)
+# Keycloak admin      : http://localhost:8099  (identifiants via .env)
+# RabbitMQ UI         : http://localhost:15672 (identifiants via .env)
+# Redis               : localhost:6379        (mot de passe via .env)
+# MinIO API / console : http://localhost:9000 / http://localhost:9001
+#                       (identifiants via .env)
 # Prometheus          : http://localhost:9090
-# Grafana             : http://localhost:3000  (admin/admin)
+# Grafana             : http://localhost:3000  (identifiants via .env)
 # ═══════════════════════════════════════════════════════════════════════
 
 services:
 
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
   # INFRASTRUCTURE — Bases de données & Broker
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
 
   mysql:
     image: mysql:8
     container_name: skinbeauty-mysql
     environment:
-      MYSQL_DATABASE: profil_db
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?MYSQL_DATABASE est obligatoire (voir .env.example)}
+      MYSQL_ROOT_USERNAME: ${MYSQL_ROOT_USERNAME:?MYSQL_ROOT_USERNAME est obligatoire (voir .env.example)}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD est obligatoire (voir .env.example)}
     ports:
       # Port 3308 sur l'hôte — IMPORTANT : arrêter MySQL dans XAMPP avant de lancer Docker
       # Les conteneurs communiquent via mysql:3306 en interne (pas de conflit)
@@ -36,7 +47,8 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      # $$ échappe l'interpolation Compose : le shell du conteneur lit ses variables.
+      test: ["CMD-SHELL", 'mysqladmin ping -h localhost -u"$$MYSQL_ROOT_USERNAME" -p"$$MYSQL_ROOT_PASSWORD" || exit 1']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -61,21 +73,54 @@ services:
       - "5672:5672"    # AMQP
       - "15672:15672"  # Management UI
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER est obligatoire (voir .env.example)}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS est obligatoire (voir .env.example)}
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
 
+  # Cache / files d'attente légères. Mot de passe injecté au démarrage
+  # (Redis ne lit pas directement REDIS_PASSWORD depuis l'environnement).
+  redis:
+    image: redis:7-alpine
+    container_name: skinbeauty-redis
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD est obligatoire (voir .env.example)}
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Stockage objet local (images/pièces jointes). Les identifiants sont
+  # fournis par le .env racine ; aucun compte n'est codé en dur ici.
+  minio:
+    image: minio/minio
+    container_name: skinbeauty-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER est obligatoire (voir .env.example)}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD est obligatoire (voir .env.example)}
+    ports:
+      - "9000:9000"  # API S3
+      - "9001:9001"  # Console web
+    volumes:
+      - minio_data:/data
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.3.1
     container_name: skinbeauty-keycloak
     command: start-dev --import-realm --http-port=8099
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?KEYCLOAK_ADMIN_USERNAME est obligatoire (voir .env.example)}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD est obligatoire (voir .env.example)}
     ports:
       - "8099:8099"
     volumes:
@@ -87,9 +132,9 @@ services:
       retries: 10
       start_period: 60s
 
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
   # MICROSERVICES — Couche infrastructure
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
 
   eureka-server:
     build: ./backend/eureka-server
@@ -122,9 +167,9 @@ services:
       retries: 10
       start_period: 30s
 
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
   # MICROSERVICES — Couche métier
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
 
   profil-ms:
     build: ./backend/profil-ms
@@ -132,16 +177,23 @@ services:
     ports:
       - "8081:8081"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/profil_db
-      - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=root
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/${MYSQL_DATABASE:?MYSQL_DATABASE est obligatoire (voir .env.example)}
+      - SPRING_DATASOURCE_USERNAME=${MYSQL_ROOT_USERNAME:?MYSQL_ROOT_USERNAME est obligatoire (voir .env.example)}
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD est obligatoire (voir .env.example)}
       - SPRING_JPA_HIBERNATE_DDL_AUTO=update
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka
       - SPRING_RABBITMQ_HOST=rabbitmq
       - SPRING_RABBITMQ_PORT=5672
-      - SPRING_RABBITMQ_USERNAME=guest
-      - SPRING_RABBITMQ_PASSWORD=guest
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER est obligatoire (voir .env.example)}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS est obligatoire (voir .env.example)}
       - SPRING_CONFIG_IMPORT=optional:configserver:http://config-server:8888
+      - BILLING_WEBHOOK_SECRET=${BILLING_WEBHOOK_SECRET:?BILLING_WEBHOOK_SECRET est obligatoire (voir .env.example)}
+      # Stripe : laisser vide pour conserver le sandbox interne. Une clé réelle
+      # active les endpoints /checkout/stripe et /webhook/stripe (jamais simulés).
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - stripe.secret.key=${STRIPE_SECRET_KEY:-}
+      - stripe.webhook.secret=${STRIPE_WEBHOOK_SECRET:-}
+      - stripe.success.url=${STRIPE_SUCCESS_URL:-http://localhost:8083/subscription}
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -162,7 +214,8 @@ services:
       - MONGO_URI=mongodb://mongo:27017/routine-db
       - EUREKA_HOST=eureka-server
       - EUREKA_PORT=8761
-      - RABBITMQ_URI=amqp://guest:guest@rabbitmq:5672
+      # Les caractères spéciaux du mot de passe doivent être encodés dans l'URI.
+      - RABBITMQ_URI=amqp://${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER est obligatoire (voir .env.example)}:${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS est obligatoire (voir .env.example)}@rabbitmq:5672
       # Résolution d'identité : routine-ms valide le JWT via profil-ms (/api/v1/me)
       - PROFIL_MS_URL=http://profil-ms:8081
       - SERVICE_NAME=ROUTINE-MS
@@ -176,9 +229,9 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
   # GATEWAY — Porte d'entrée sécurisée (JWT Keycloak)
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
 
   gateway:
     build: ./backend/gateway
@@ -201,9 +254,26 @@ services:
       keycloak:
         condition: service_started
 
-  # ═══════════════════════════════════════
+  # BFF-lite : session cookie HttpOnly + refresh silencieux + proxy Gateway.
+  # Le frontend l'active avec VITE_BFF_URL=/bff (build arg ci-dessous).
+  bff:
+    build: ./backend/bff-service
+    container_name: skinbeauty-bff
+    ports:
+      - "8084:8084"
+    environment:
+      - PORT=8084
+      - NODE_ENV=production
+      - GATEWAY_URL=http://gateway:9999
+      - KEYCLOAK_ISSUER=http://keycloak:8099/realms/SkinBeautyRealm
+      - BFF_CORS_ORIGIN=${BFF_CORS_ORIGIN:-http://localhost:8083}
+    depends_on:
+      gateway:
+        condition: service_started
+
+  # ═══════════════════════════════════════════
   # MONITORING — Prometheus + Grafana (Valeur ajoutée)
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
 
   prometheus:
     image: prom/prometheus:v2.51.0
@@ -229,8 +299,8 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:?GRAFANA_ADMIN_USER est obligatoire (voir .env.example)}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD est obligatoire (voir .env.example)}
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - grafana_data:/var/lib/grafana
@@ -239,29 +309,37 @@ services:
     depends_on:
       - prometheus
 
-# ═══════════════════════════════════════
-  # ---- FRONTEND SERVICE ----
+  # ═══════════════════════════════════════════
+  # FRONTEND
+  # Tout le trafic applicatif passe par la Gateway ; /realms reste dirigé
+  # vers Keycloak pour le flux PKCE navigateur (voir frontend/vite.config.ts).
+  # ═══════════════════════════════════════════
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # Flags de build Vite (valeurs par défaut : comportement historique).
+        VITE_BFF_URL: ${VITE_BFF_URL:-}
+        VITE_BILLING_PROVIDER: ${VITE_BILLING_PROVIDER:-sandbox}
+        VITE_GOOGLE_SSO_ENABLED: ${VITE_GOOGLE_SSO_ENABLED:-false}
     container_name: skinbeauty-frontend
     ports: ["8083:3000"]
     environment:
-      - PROFIL_API_TARGET=http://profil-ms:8081
-      - ROUTINE_API_TARGET=http://routine-ms:3001
+      - GATEWAY_TARGET=http://gateway:9999
       - KEYCLOAK_TARGET=http://keycloak:8099
-      # Le chatbot passe par la Gateway : un seul point de vérification JWT.
-      - AI_API_TARGET=http://gateway:9999
+      # Optionnel : cible du BFF lorsque le service est activé (port 8084).
+      - BFF_TARGET=http://bff:8084
     restart: unless-stopped
 
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
   # AI — PROFIL OPTIONNEL (`--profile ai`)
-  # Démarrage : docker compose --profile ai up --build
+  # Démarrage : docker compose --env-file .env.example --profile ai up --build
   # Le vector store est mémoire par défaut : `chromadb` est une dépendance
   # OPTIONNELLE (non installée dans l'image). Forcer CHROMA_ENABLED=true sans
   # cette dépendance fait échouer le démarrage (constaté en E2E). Le volume
   # `chroma_data` est réservé à une installation future de chromadb.
   # Le service démarre aussi en mode dégradé sans Ollama.
-  # ═══════════════════════════════════════
+  # ═══════════════════════════════════════════
 
   ollama:
     image: ollama/ollama:latest
@@ -298,6 +376,17 @@ services:
       - AI_JWKS_URL=http://keycloak:8099/realms/SkinBeautyRealm/protocol/openid-connect/certs
       - AI_CONVERSATIONS_DB=/data/ai/conversations.sqlite3
       - AI_ENVIRONMENT=dev
+      # Redis/MinIO : services locaux ajoutés à la pile. Le limiteur IA
+      # retombe en mémoire si le driver redis est absent ou Redis indisponible
+      # (comportement existant de ai-service/app/core/rate_limit.py).
+      - AI_REDIS_DB=0
+      - AI_REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD est obligatoire (voir .env.example)}@redis:6379/0
+      # Stockage privé désactivé tant que le bucket n'est pas provisionné.
+      - AI_STORAGE_ENABLED=false
+      - AI_STORAGE_ENDPOINT=http://minio:9000
+      - AI_STORAGE_BUCKET=skinbeauty-private
+      - AI_STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:?MINIO_ROOT_USER est obligatoire (voir .env.example)}
+      - AI_STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD est obligatoire (voir .env.example)}
     volumes:
       - chroma_data:/data/chroma
       - ai_data:/data/ai
@@ -312,10 +401,12 @@ services:
       start_period: 15s
 
 # VOLUMES persistants
-# ═══════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════
 volumes:
   mysql_data:
   mongo_data:
+  redis_data:
+  minio_data:
   prometheus_data:
   grafana_data:
   ollama_data:

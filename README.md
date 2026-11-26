@@ -15,11 +15,14 @@
 Depuis la racine :
 
 ```bash
-docker compose -f docker-compose.yml config --quiet
-docker compose -f docker-compose.yml up --build -d
+cp .env.example .env   # puis remplacer les CHANGE_ME_* par des secrets réels (voir § Sécurité)
+docker compose --env-file .env.example -f docker-compose.yml config --quiet
+docker compose --env-file .env -f docker-compose.yml up --build -d
 # Assistant IA optionnel (Ollama + FastAPI) :
-docker compose -f docker-compose.yml --profile ai up --build
+docker compose --env-file .env -f docker-compose.yml --profile ai up --build
 ```
+
+Les variables `VITE_*` sont injectées au **build** Vite (args du `frontend/Dockerfile`) : après modification de `.env`, relancer `up --build`.
 
 ---
 
@@ -33,7 +36,7 @@ docker compose -f docker-compose.yml --profile ai up --build
         │  /api/v1/ai/**      │  /utilisateurs, /analyses,
         │                     │  /alertes, /api, /routines
         ▼                     ▼
-  Gateway :9999          proxys Vite (dev) ──► profil-ms:8081
+  BFF :8084 (optionnel) ──► Gateway :9999          proxys Vite (dev) ──► profil-ms:8081
   JWT Keycloak +              │                routine-ms:3001
   rôles user/admin            └──────────────► keycloak:8099
         │  lb://PROFIL-MS / lb://ROUTINE-MS (Eureka)
@@ -59,16 +62,18 @@ Le `sub` du JWT Keycloak est la source d'identité : `/api/v1/me/profile`, `/api
 | `profil-ms` | Spring Boot 17 + JPA | 8081 | MySQL `profil_db` |
 | `routine-ms` | NestJS | 3001 | MongoDB `routine-db` |
 | `gateway` | Spring Cloud Gateway | 9999 | — |
+| `bff` | NestJS (session cookie, proxy `GET /api/**`) | 8084 | sessions en mémoire |
 | `frontend` | React 19 / TanStack Start / Vite | 8083 → 3000 | — |
 | `mysql` | mysql:8 | 3308 → 3306 | volume `mysql_data` |
 | `mongo` | mongo:7 | 27017 | volume `mongo_data` |
 | `rabbitmq` | rabbitmq:3-management | 5672, 15672 | AMQP + UI |
 | `keycloak` | realm `SkinBeautyRealm` (importé) | 8099 | client public `skinbeauty-frontend` |
-| `prometheus` / `grafana` | monitoring | 9090 / 3000 | volumes dédiés |
+| `redis` / `minio` | cache et stockage objet (optionnels IA) | 6379 / 9000, 9001 | volumes dédiés |
+| `prometheus` / `grafana` | monitoring (3 dashboards) | 9090 / 3000 | volumes dédiés |
 | `ollama` *(profil `ai`)* | modèles locaux | 11434 | volume `ollama_data` |
 | `ai-service` *(profil `ai`)* | FastAPI | 8000 | SQLite + volumes `ai_data`, `chroma_data` |
 
-12 services par défaut, 14 avec `--profile ai`.
+15 services par défaut, 17 avec `--profile ai` (vérifié avec `docker compose --env-file .env.example -f docker-compose.yml config --services`).
 
 ## Communication
 
@@ -80,6 +85,10 @@ Le `sub` du JWT Keycloak est la source d'identité : `/api/v1/me/profile`, `/api
 
 Realm `SkinBeautyRealm`, rôles `user` (lecture) et `admin` (CRUD annuaire, administration facturation). Client public `skinbeauty-frontend` : Authorization Code + PKCE par défaut, ROPC uniquement derrière `VITE_ENABLE_ROPC_LOGIN`. La gateway valide JWT (JWKS, expiration, liste fermée d'issuers) et applique les rôles ; les services vérifient aussi l'ownership. Comptes de démonstration : `alice`, `youssef`, `admin` (les mots de passe ne sont pas reproduits ici ; voir [`DEPLOYMENT_GUIDE.md` §3](docs/DEPLOYMENT_GUIDE.md)).
 
+**Session persistante (optionnelle)** : `VITE_BFF_URL=/bff` active le BFF (`backend/bff-service`), cookie opaque `HttpOnly; SameSite=Strict` (`Secure` en production), refresh silencieux et proxy `GET /api/**`. Sans ce flag, le comportement historique est conservé (tokens en mémoire, déconnexion au F5). Le store BFF est en mémoire : à migrer vers Redis avant multi-instances.
+
+**Secrets** : copier `.env.example` vers `.env` et remplacer les `CHANGE_ME_*`. Les noms de variables à récupérer (MySQL, RabbitMQ, Keycloak, Grafana, Redis, MinIO, webhook, Stripe, BFF, IA) et leur source sont détaillés dans [`docs/SETUP_AND_DEPLOYMENT.md`](docs/SETUP_AND_DEPLOYMENT.md) §1. Aucun secret réel n'est versionné ; `VITE_BILLING_PROVIDER=stripe` et `VITE_GOOGLE_SSO_ENABLED=true` restent sans effet sans configuration serveur correspondante.
+
 ## Tests (commandes depuis la racine)
 
 ```bash
@@ -89,24 +98,26 @@ mvn -f backend/profil-ms/pom.xml test
 mvn -f backend/gateway/pom.xml test
 
 cd backend/routine-ms && npm ci && npm run build && npm run lint && npm test
+cd backend/bff-service && npm install --legacy-peer-deps && npm run build && npm test
 cd frontend         && npm ci && npx tsc --noEmit -p tsconfig.json && npm run lint && npm test && npm run build
 cd ai-service       && python -m pytest -q
 ```
 
-CI : `.github/workflows/ci.yml` (frontend, java, nestjs, ai, docker, security ; aucun `continue-on-error`) et `.github/workflows/ci-cd.yml` (publication Docker conditionnée aux secrets `DOCKER_USERNAME` / `DOCKER_PASSWORD`). Commandes détaillées dans [`docs/SETUP_AND_DEPLOYMENT.md`](docs/SETUP_AND_DEPLOYMENT.md).
+CI : `.github/workflows/ci.yml` (frontend, java, nestjs, bff, ai, playwright, docker, security ; aucun `continue-on-error`) et `.github/workflows/ci-cd.yml` (validation Compose et publication Docker conditionnée aux secrets `DOCKER_USERNAME` / `DOCKER_PASSWORD`). Commandes détaillées dans [`docs/SETUP_AND_DEPLOYMENT.md`](docs/SETUP_AND_DEPLOYMENT.md).
 
 ## État courant
 
-**Preuves exécutées dans l'arbre courant** : **356 tests, 0 échec** (commandes rejouées le 2026-11-26 ; détail dans `docs/TEST_AUDIT.md`).
+**Preuves exécutées dans l'arbre courant** : **434 tests, 0 échec** (commandes rejouées le 2026-11-26 ; détail dans `docs/TEST_AUDIT.md`).
 
 | Composant | Tests exécutés |
 |---|---:|
-| Frontend | 63 |
-| Java (eureka 2 + config 2 + profil-ms 51 + gateway 6) | 61 |
-| routine-ms | 53 |
-| ai-service | 179 |
+| Frontend | 76 |
+| Java (eureka 2 + config 2 + profil-ms 68 + gateway 6) | 78 |
+| routine-ms | 67 |
+| BFF | 10 |
+| ai-service | 203 |
 
-Aucun résultat de run GitHub Actions live n'est revendiqué : `NEEDS_VALIDATION`. Les statuts par module et les limites sont dans les rapports canoniques ci-dessous ; [`docs/TEST_AUDIT.md`](docs/TEST_AUDIT.md) contient des instantanés d'exécution antérieurs.
+Les 5 specs Playwright sont écrites mais **non exécutées ici** (`NEEDS_VALIDATION`) ; aucun résultat de run GitHub Actions live n'est revendiqué. La couverture frontend mesurée (63,82 % statements) ne porte que sur 4 fichiers instrumentés, pas sur l'ensemble de l'application. Les statuts par module et les limites sont dans les rapports canoniques ci-dessous.
 
 - [`docs/PROJECT_INVENTORY.md`](docs/PROJECT_INVENTORY.md) — inventaire du dépôt
 - [`docs/BACKEND_AUDIT.md`](docs/BACKEND_AUDIT.md) · [`docs/FRONTEND_AUDIT.md`](docs/FRONTEND_AUDIT.md) · [`docs/AI_AUDIT.md`](docs/AI_AUDIT.md)
@@ -115,18 +126,19 @@ Aucun résultat de run GitHub Actions live n'est revendiqué : `NEEDS_VALIDATION
 - [`docs/architecture/TARGET_ARCHITECTURE.md`](docs/architecture/TARGET_ARCHITECTURE.md) · [`docs/architecture/API_CONTRACTS.md`](docs/architecture/API_CONTRACTS.md)
 - [`ai-service/README.md`](ai-service/README.md) — contrat et limites du service IA
 
-Écarts à arbitrer par le jury : stack du cahier (Prisma/PostgreSQL/Vertex AI/Cloud Storage/Konnect) non présente, Chroma non installé, proxys Vite contournant la gateway, absence de TLS/HSTS et de migrations versionnées, absence de limitation de débit distribuée. Détails dans [`docs/ARCHITECTURE.md` §7](docs/ARCHITECTURE.md).
+Écarts à arbitrer par le jury : stack du cahier (Prisma/PostgreSQL/Vertex AI/Cloud Storage/Konnect) non présente, Chroma non installé, proxys Vite contournant la gateway, absence de TLS/HSTS, validation MySQL réelle des migrations Flyway et du store BFF distribué restante. Détails dans [`docs/ARCHITECTURE.md` §7](docs/ARCHITECTURE.md) et [`docs/SECURITY_HARDENING.md`](docs/SECURITY_HARDENING.md).
 
 ## Structure du projet
 
 ```text
 SkinBeauty/
-├── docker-compose.yml               # 12 services + profil ai
+├── docker-compose.yml               # 15 services + profil ai (17)
 ├── docker-compose.test-override.yml # variante E2E locale
 ├── .github/workflows/ci.yml, ci-cd.yml
 ├── backend/
 │   ├── eureka-server/  config-server/  profil-ms/  gateway/
 │   ├── routine-ms/                    # NestJS
+│   ├── bff-service/                   # NestJS (session HttpOnly)
 │   ├── keycloak/SkinBeautyRealm-realm.json
 │   └── monitoring/                    # Prometheus + Grafana
 ├── frontend/                         # React 19 / TanStack Start

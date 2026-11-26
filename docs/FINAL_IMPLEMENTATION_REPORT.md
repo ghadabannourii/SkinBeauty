@@ -3,6 +3,8 @@
 > **Date** : 2026-11-19 · **dernière mise à jour** : 2026-11-26 (phase 11)
 > **Mission** : transformer le PFE existant en plateforme Full Stack sécurisée et testée, avec FastAPI, Ollama, LLM et RAG, **sans reconstruire l'architecture microservices**.
 > **Règle appliquée du début à la fin** : aucun statut `DONE` sans code + persistance + test exécuté + documentation. Aucune commande destructive (`git reset --hard`, `git clean`, `git checkout .`). Aucun lockfile supprimé. `frontend/src/routeTree.gen.ts` n'a pas été édité manuellement (régénéré par le générateur TanStack). Aucune réécriture d'historique ; les commits sont faits sur `fix/e2e-fullstack-hardening` et poussés.
+>
+> ⚠️ **Instantané historique (phase 11)** : les affirmations « pas de BFF », « 356 tests », « aucun provider réel » et « aucun test Playwright » décrivent l'état de la phase 11. L'état courant est décrit dans [`TEST_AUDIT.md`](TEST_AUDIT.md) (**434 tests, 0 échec**), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) et [`CDC_TRACEABILITY.md`](CDC_TRACEABILITY.md). Le BFF, l'adaptateur Stripe, les secrets externalisés, les dashboards et les specs Playwright sont désormais livrés, avec les limites de validation documentées.
 
 ---
 
