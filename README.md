@@ -58,7 +58,7 @@ documentation technique détaillée).
 | Tableaux de bord Grafana | **3** (services, RabbitMQ, IA) |
 | Exigences tracées | **95** dans le cahier des charges |
 
-> Le détail des tests et de leur exécution est dans [`docs/TEST_AUDIT.md`](docs/TEST_AUDIT.md).
+> Le détail des 434 tests par composant est documenté plus bas, section [Tests et CI](#tests-et-ci).
 
 ### Compétences mises en œuvre
 
@@ -113,7 +113,7 @@ documentation technique détaillée).
 - [Tests et CI](#tests-et-ci)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Limites et perspectives](#limites-et-perspectives)
-- [Documentation et archive](#documentation-et-archive)
+- [Documentation](#documentation)
 
 ---
 
@@ -1252,8 +1252,7 @@ Le projet est **démontrable et défendable en l'état**, avec des limites assum
 | Conversations IA mono-instance | Pas de réplicas partageant SQLite | Migrer vers une base partagée + politique de rétention |
 
 Les écarts par rapport au cahier des charges initial (Prisma/PostgreSQL/Vertex AI, par exemple) sont
-tracés dans [`docs/CDC_TRACEABILITY.md`](docs/CDC_TRACEABILITY.md) et
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+assumés et résumés dans le tableau des limites ci-dessus.
 
 ### Décisions d'architecture et arbitrages
 
@@ -1268,29 +1267,20 @@ tracés dans [`docs/CDC_TRACEABILITY.md`](docs/CDC_TRACEABILITY.md) et
 
 ---
 
-## Documentation et archive
+## Documentation
 
-Ce `README.md` est le **point d'entrée unique** et la documentation technique de référence. Les
-rapports détaillés restent dans `docs/` comme archive de travail :
+Ce `README.md` est l'**unique documentation technique** du projet : architecture, diagrammes, modules,
+contrats HTTP, sécurité, observabilité, tests et limites y sont consolidés. Les anciens rapports
+détaillés de `docs/` ont été absorbés dans ce document puis retirés du dépôt, afin d'éviter toute
+duplication et tout risque de divergence.
 
-| Document | Contenu |
+Restent volontairement hors du README, car ce ne sont pas de la documentation projet :
+
+| Fichier | Nature |
 |---|---|
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Cartographie historique, flux, persistance, écarts |
-| [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md) | Inventaire détaillé des endpoints et restrictions |
-| [`docs/AI_ARCHITECTURE.md`](docs/AI_ARCHITECTURE.md) | Architecture, routes, sécurité et limites du service IA |
-| [`docs/SETUP_AND_DEPLOYMENT.md`](docs/SETUP_AND_DEPLOYMENT.md) | Commandes, ports, variables, durcissement |
-| [`docs/TEST_AUDIT.md`](docs/TEST_AUDIT.md) | Résultats réels des 434 tests |
-| [`docs/TEST_STRATEGY.md`](docs/TEST_STRATEGY.md) | Stratégie de test par composant |
-| [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) | Audit de sécurité et écarts |
-| [`docs/SECURITY_HARDENING.md`](docs/SECURITY_HARDENING.md) | Mesures de durcissement |
-| [`docs/CDC_TRACEABILITY.md`](docs/CDC_TRACEABILITY.md) | Traçabilité des 95 exigences |
-| [`docs/FINAL_VALIDATION_REPORT.md`](docs/FINAL_VALIDATION_REPORT.md) | Validation finale et état par module |
-| [`docs/architecture/API_CONTRACTS.md`](docs/architecture/API_CONTRACTS.md) | Contrats HTTP et événements |
-| [`docs/architecture/TARGET_ARCHITECTURE.md`](docs/architecture/TARGET_ARCHITECTURE.md) | Architecture cible et arbitrages |
-
-Les documents historiques à la racine (`GUIDE_PROJET.md`, `ARCHITECTURE_COMPLETE.md`,
-`AUDIT_COMPLET.md`, `AGENT_HANDOFF.md`) sont conservés comme archive de travail. En cas de
-divergence, **le code et les rapports de `docs/` font foi**.
+| `ai-service/knowledge_base/*.md` | **Corpus RAG** ingéré par le service IA (données, pas de la doc) |
+| `frontend/AGENTS.md` | Instructions d'outillage (Lovable / agents), pas de la doc projet |
+| `docs/screenshots/skinbeauty.png` | Capture d'écran utilisée en en-tête de ce README |
 
 ---
 
